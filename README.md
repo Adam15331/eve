@@ -23,6 +23,7 @@ Eve itself is free. Claude and ChatGPT are not part of it, and what you ask coun
 ## More it can do
 
 - **Teach it a job.** Say "watch me", do the job, say "done" and give it a name. Later, say "do" and the name. Passwords are left out, and sending, paying or deleting still asks each time.
+- **Follows you, not the TV.** Fan noise is filtered out, and voices much quieter than yours are ignored. Somebody as loud as you can still get through.
 - **Skips the clicking.** Menu commands, reminders, calendar events, notes, dark mode and renaming files are done directly. Your Mac asks once before Eve may use each of those apps.
 - **Opens when you clap twice** (turn it on once in the right-click menu). A small helper listens while Eve is closed, so the orange microphone dot stays on. It only measures loudness and never records.
 - **Edits video by itself.** "Cut the dead air", "make a 30 second rough cut with music", "add captions", "make a vertical version". Always a new file; the original is never changed.
