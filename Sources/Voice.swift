@@ -36,7 +36,21 @@ final class Voice {
     private var waiting: [AVAudioPCMBuffer] = []
     /// How loudly the user has been talking. Speech far quieter than that is a TV or someone across the room.
     private var usual: Float = 0
-    static func distant(_ top: Float, usual: Float, _ words: String) -> Bool { top < usual / 11 && !Model.stops(words) && words.lowercased().range(of: "jarvis|\\b(hey|hi|hello|ok|okay),? eve\\b", options: .regularExpression) == nil }
+    /// Remembered from one time to the next, for each microphone. Only this one number, never any sound.
+    private static var mic: String { "voiceLevel." + (AVCaptureDevice.default(for: .audio)?.uniqueID ?? "") }
+    private static func level() -> Float {
+        #if TESTING
+        return ProcessInfo.processInfo.environment["JARVIS_USUAL"].flatMap(Float.init) ?? 0
+        #else
+        return max(0, min(0.3, UserDefaults.standard.float(forKey: mic)))
+        #endif
+    }
+    private static func keep(_ v: Float) {
+        #if !TESTING
+        UserDefaults.standard.set(v, forKey: mic)
+        #endif
+    }
+    static func distant(_ top: Float, usual: Float, _ words: String) -> Bool { top < usual / Near.first && !Model.stops(words) && words.lowercased().range(of: "jarvis|\\b(hey|hi|hello|ok|okay),? eve\\b", options: .regularExpression) == nil }
     private let lock = NSLock(); private var sink: AsyncStream<AnalyzerInput>.Continuation?, current: Turn?
 
     init() {
@@ -88,7 +102,7 @@ final class Voice {
         ["yes", "yeah", "yep", "no", "nope", "ok", "okay", "stop", "next", "back", "pause", "continue", "enter", "undo", "close", "go back", "scroll down", "scroll up", "go on", "do it", "skip", "mute", "unmute"].contains(s.lowercased().filter { $0.isLetter || $0 == " " }.split(separator: " ").joined(separator: " ")) || Model.stops(s)
     }
     private func begin() {
-        session += 1; let s = session; on = true; usual = 0; room = []; closing = nil; ended = false; pending = 0; ears.warm()
+        session += 1; let s = session; on = true; usual = missed ? 0 : Voice.level(); missed = false; lock.withLock { near = Near(usual: usual) }; room = []; closing = nil; ended = false; pending = 0; ears.warm()
         #if TESTING
         if let f = ProcessInfo.processInfo.environment["JARVIS_WAV"] { Task { @MainActor in await self.open(s, file: f) }; return }
         #endif
@@ -99,6 +113,7 @@ final class Voice {
         } }
     }
     func stop() {
+        if on { missed = lock.withLock { !near.sure && near.others > 0.8 } }
         on = false; session += 1; kept = []; clock?.invalidate(); quiet?.invalidate()
         if let e = engine { e.stop(); e.inputNode.removeTap(onBus: 0); engine = nil }
         lock.withLock { sink = nil; current = nil; waiting = [] }
@@ -133,7 +148,7 @@ final class Voice {
     @MainActor private func use(_ t: Turn, _ s: Int) {
         // The last quarter second goes along too, in case the next word had just begun.
         let tail = Date().timeIntervalSince(loud) < 0.4 ? nil : turn.flatMap { o in Voice.buffer(lock.withLock { Data(o.sound.suffix(8000)) }) }
-        turn = t; peak = 0
+        turn = t; peak = 0; lock.withLock { near.next() }
         lock.withLock {
             for b in (tail.map { [$0] } ?? []) + waiting { t.feed.yield(AnalyzerInput(buffer: b)); if let c = b.int16ChannelData { t.add(Data(bytes: c[0], count: Int(b.frameLength) * 2)) } }
             waiting = []; sink = t.feed; current = t
@@ -195,8 +210,8 @@ final class Voice {
                 let w = Voice.tidy(await early?.value ?? ""); Voice.command(w) && !Voice.distant(t.top, usual: usual, w) ? heard(w, "") : nothing(); return
             }
             // If the user really has gone quieter, this soon lets them through again.
-            if Voice.distant(t.top, usual: usual, apple) { usual *= 0.9; nothing(); return }
-            usual = max(min(t.top, 0.3), usual * 0.8)
+            if Voice.distant(t.top, usual: usual, apple) { usual *= 0.9; lock.withLock { near.usual = usual }; nothing(); return }
+            usual = max(min(t.top, 0.3), usual * 0.8); lock.withLock { near.usual = usual; near.sure = true }; Voice.keep(usual)
             #if TESTING
             log("apple done")
             #endif
@@ -251,18 +266,33 @@ final class Voice {
         guard d.count > 1, let f = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true), let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(d.count / 2)) else { return nil }
         b.frameLength = b.frameCapacity; d.withUnsafeBytes { _ = memcpy(b.int16ChannelData![0], $0.baseAddress!, d.count / 2 * 2) }; return b
     }
-    private func measure(_ p: UnsafePointer<Float>, _ n: Int, _ s: Int, _ rate: Double) {
+    /// Every bit of sound comes through here, always from one thread: cleaned, then only the user let through.
+    private var cleaner: Cleaner?, near = Near()
+    /// Nothing the user said got through last time. They may have moved away or speak softly now, so the next time starts without knowing how loud they are.
+    private var missed = false
+    private func take(_ raw: AVAudioPCMBuffer, _ conv: AVAudioConverter, _ fmt: AVAudioFormat, _ s: Int) {
+        #if TESTING
+        if ProcessInfo.processInfo.environment["JARVIS_OLDEARS"] != nil {        // how it was before, to compare
+            var q: Float = 0; for i in 0..<Int(raw.frameLength) { q += raw.floatChannelData![0][i] * raw.floatChannelData![0][i] }
+            if let c = Voice.convert(raw, conv, fmt) { push(c) }; measure(sqrt(q / Float(max(1, raw.frameLength))), Double(raw.frameLength) / raw.format.sampleRate, s, true); return
+        }
+        #endif
+        let b = cleaner?.clean(raw) ?? raw, n = Int(b.frameLength); guard n > 0, let p = b.floatChannelData?[0] else { return }
         var sum: Float = 0; for i in 0..<n { sum += p[i] * p[i] }
-        let v = sqrt(sum / Float(max(1, n)))
+        let v = sqrt(sum / Float(n)), got = lock.withLock { near.take(b, v) }
+        for o in got.out { if let c = Voice.convert(o, conv, fmt) { push(c) } }
+        measure(v, Double(n) / raw.format.sampleRate, s, got.talking)
+    }
+    private func measure(_ v: Float, _ secs: Double, _ s: Int, _ talking: Bool) {
         DispatchQueue.main.async {
             guard self.session == s else { return }
             self.lastSound = Date(); self.peak = max(v, self.peak * 0.995)
             // The quietest moment of the last three seconds is the room itself: a fan is not speech.
             self.room.append((Date(), v)); self.room.removeAll { $0.0.timeIntervalSinceNow < -3 }
             let hum = min((self.room.map(\.1).min() ?? 0) * 2, self.peak * 0.4)
-            if v > max(0.004, self.peak * 0.15, hum) { self.loud = Date(); if v > max(0.006, self.usual / 11) { self.turn?.voiced += Double(n) / rate } }
+            if talking, v > max(0.004, self.peak * 0.15, hum) { self.loud = Date(); if v > 0.006 { self.turn?.voiced += secs } }
             self.turn?.top = max(v, self.turn?.top ?? 0)
-            self.level(min(1, v * 9))
+            self.level(talking ? min(1, v * 9) : 0)
         }
     }
 
@@ -273,10 +303,9 @@ final class Voice {
         node.installTap(onBus: 0, bufferSize: 2048, format: f) { [weak self] b, _ in
             guard let v = self, let c = b.floatChannelData, b.frameLength > 0, let m = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: b.frameLength) else { return }
             m.frameLength = b.frameLength; memcpy(m.floatChannelData![0], c[0], Int(b.frameLength) * 4)
-            if let o = Voice.convert(m, conv, fmt) { v.push(o) }
-            v.measure(c[0], Int(b.frameLength), s, f.sampleRate)
+            v.take(m, conv, fmt, s)
         }
-        engine = e; lastSound = Date(); e.prepare(); do { try e.start() } catch { throw Fail("The microphone didn't start. Try again.") }
+        cleaner = Cleaner(mono); engine = e; lastSound = Date(); e.prepare(); do { try e.start() } catch { throw Fail("The microphone didn't start. Try again.") }
     }
     private static func convert(_ b: AVAudioPCMBuffer, _ c: AVAudioConverter, _ fmt: AVAudioFormat) -> AVAudioPCMBuffer? {
         guard let o = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(Double(b.frameLength) * fmt.sampleRate / b.format.sampleRate) + 64) else { return nil }
@@ -300,11 +329,10 @@ final class Voice {
         #if TESTING
         // Plays a recording through the same steps as the microphone, at real speed.
         Task.detached {
-            let f = try! AVAudioFile(forReading: URL(fileURLWithPath: path)), c = AVAudioConverter(from: f.processingFormat, to: fmt)!; c.primeMethod = .none
+            let f = try! AVAudioFile(forReading: URL(fileURLWithPath: path)), c = AVAudioConverter(from: f.processingFormat, to: fmt)!; c.primeMethod = .none; self.cleaner = Cleaner(f.processingFormat)
             while f.framePosition < f.length, self.session == s {
                 let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 2048)!; try! f.read(into: b, frameCount: 2048)
-                if let o = Voice.convert(b, c, fmt) { self.push(o) }
-                self.measure(b.floatChannelData![0], Int(b.frameLength), s, f.processingFormat.sampleRate)
+                self.take(b, c, fmt, s)
                 try? await Task.sleep(nanoseconds: UInt64(2048 / f.processingFormat.sampleRate * 0.97e9))
             }
         }

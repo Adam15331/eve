@@ -1,6 +1,7 @@
 #if TESTING
 import Carbon.HIToolbox
 import Foundation
+import AVFoundation
 enum Tests {
     /// The whole path from request to screen, with a pretend Claude: JARVIS_CLAUDE=fake.py JARVIS_FLOW="request|request". No windows.
     static func flow(_ asks: String) {
@@ -14,6 +15,7 @@ enum Tests {
         m.brain.reset()
     }
     static func run() {
+        if let h = ProcessInfo.processInfo.environment["JARVIS_HEAR"] { HearTests.run(h); return }
         if let b = ProcessInfo.processInfo.environment["JARVIS_BENCH"] { JobBench.run(b); return }
         if let f = ProcessInfo.processInfo.environment["JARVIS_FLOW"] { flow(f); return }
         if let o = ProcessInfo.processInfo.environment["JARVIS_ONLY"], ["flow", "pace", "leave", "native"].contains(o) { var b = 0, n = 0; let c = { (s: String, k: Bool) in n += 1; if !k { b += 1; print("FAIL", s) } }; if o == "pace" { PaceTests.run(c, show: true) } else if o == "leave" { LeaveTests.run(c) } else if o == "native" { NativeTests.run(c) } else { FlowTests.run(c); FlowMore.run(c) }; print(n, "checks,", b, "failed"); return }
@@ -76,7 +78,16 @@ enum Tests {
         for (w, x) in [("geometry dish", "Geometry Dash"), ("Roblox", "Roblox"), ("roblox studio", "RobloxStudio"), ("chrome", "Google Chrome"), ("calculator", "Calculator"), ("mine craft", "Minecraft"), ("finder", "Finder"), ("word", "Microsoft Word")] { let g = Tools.match(w, names); t("app \(w) -> \(g ?? "nil")", g == x) }
         for (a, b) in [("Search YouTube for Stigman fights.", "Search YouTube for stickman fights."), ("They Jarvis, open Minecraft.", "Hey Jarvis, open Minecraft."), ("Open Roadblock Studio.", "Open Roblox Studio."), ("open the cash app", "open the cash app"), ("Open Geometry –", "Open Geometry Dash"), ("Open geometry dash.", "Open geometry dash."), ("Hello Jarvis.", "Hello Jarvis.")] { t("tidy \(Voice.tidy(a))", Voice.tidy(a) == b) }
         t("whisper noise", !Voice.trust("Thanks for watching!", "open the") && !Voice.trust("", "stop") && Voice.trust("Open Minecraft.", "Open minocraft") && !Voice.trust("one two three four five six seven", "stop"))
-        t("distant", Voice.distant(0.01, usual: 0.2, "in other news") && !Voice.distant(0.01, usual: 0.2, "Jarvis open Steam") && !Voice.distant(0.02, usual: 0.15, "open Steam") && !Voice.distant(0.01, usual: 0, "open Steam"))
+        do {        // only the person at the Mac is let through
+            let f = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 1, interleaved: false)!
+            func run(_ n: inout Near, _ v: [Float]) -> (kept: [Bool], talk: [Bool]) { var k: [Bool] = [], t: [Bool] = []; for x in v { let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 2048)!; b.frameLength = 2048; for i in 0..<2048 { b.floatChannelData![0][i] = x }; let r = n.take(b, x); t.append(r.talking); k += r.out.map { $0.floatChannelData![0][0] != 0 } }; return (k, t) }
+            var n = Near(usual: 0.2); n.sure = true; var r = run(&n, Array(repeating: 0.02, count: 40)); t("near: a quiet TV is silence", !r.kept.contains(true) && !r.talk.contains(true))
+            r = run(&n, Array(repeating: 0.15, count: 20)); t("near: the user, from the first sound", r.talk[0] && r.kept.suffix(16).allSatisfy { $0 })
+            r = run(&n, Array(repeating: 0.02, count: 40)); t("near: the TV after them", r.kept[5] && !r.kept.suffix(20).contains(true) && !r.talk.contains(true))
+            var m = Near(); r = run(&m, Array(repeating: 0.02, count: 20)); t("near: nobody known yet", r.talk.allSatisfy { $0 } && r.kept.suffix(10).allSatisfy { $0 })
+            let c = Cleaner(f); t("near: the cleaner is there", c != nil)
+        }
+        t("distant", Voice.distant(0.01, usual: 0.2, "in other news") && !Voice.distant(0.01, usual: 0.2, "Jarvis open Steam") && !Voice.distant(0.04, usual: 0.15, "open Steam") && !Voice.distant(0.01, usual: 0, "open Steam"))
         let k2 = ["minecraft": "Minecraft", "geometrydash": "Geometry Dash", "robloxstudio": "RobloxStudio", "roblox": "Roblox"]
         func o(_ s: String) -> String? { Model.appToOpen(s, in: k2) }
         t("open now", o("Hey Jarvis, open Minecraft.") == "Minecraft" && o("can you open geometry dash for me please") == "Geometry Dash" && o("Open Roblox Studio") == "RobloxStudio" && o("open the Roblox app") == "Roblox")
