@@ -16,7 +16,7 @@ Everyday things happen at once, without asking an AI. For everything else, eve c
 ## What you need
 
 - A Mac with an Apple chip and macOS 26
-- [Claude Code](https://claude.com/claude-code), installed and signed in with your own Claude plan, **or** the [ChatGPT app](https://chatgpt.com/download), opened and signed in (it includes Codex). No API key is needed
+- One AI: [Claude Code](https://claude.com/claude-code), signed in with your own Claude plan, **or** the [ChatGPT app](https://chatgpt.com/download), opened and signed in (it includes Codex). No API key is needed
 
 eve itself is free. Claude and ChatGPT are not part of it, and what you ask counts towards your own plan. Check Anthropic's or OpenAI's terms for how your plan may be used with other apps. With both installed, eve uses Claude; right-click the bar and choose **Think with** to switch. In our practice jobs both got the everyday ones right, and Claude was about twice as quick.
 
@@ -36,8 +36,13 @@ Most of these are new and have had little use in real apps so far.
 
 ## Install
 
-1. Install Claude Code or the ChatGPT app and sign in.
-2. Then:
+1. Get Apple's free tools. Open Terminal, paste this, press Return, and wait until the pop-up says it has finished:
+
+```
+xcode-select --install
+```
+
+2. Build eve. It takes a few minutes, then eve opens by itself:
 
 ```
 git clone https://github.com/Adam15331/eve.git
@@ -45,15 +50,36 @@ cd eve
 zsh build.sh
 ```
 
-3. Allow eve in System Settings, under Accessibility and Screen & System Audio Recording, so it can click and see. Your Mac may ask again after you rebuild eve.
+3. eve asks for three things. Say yes to each:
+   - **Microphone**, so you can talk to it. It only listens while it's open.
+   - **Accessibility**, so it can click and type for you.
+   - **Screen & System Audio Recording**, so it can find the right buttons. The Mac calls this recording, but eve doesn't save any pictures or video of your screen.
+4. Sign in to **one** AI: [Claude Code](https://claude.com/claude-code) **or** the [ChatGPT app](https://chatgpt.com/download). You don't need both.
+5. When eve says "All set! Try saying: open my downloads", try it.
+
+You can stop eve at any time by pressing Esc twice.
+
+To update eve later, run `git pull` and `zsh build.sh` in the same folder. macOS may then ask for the permissions again.
+
+## If something goes wrong
+
+- **The build stops.** It says why in one sentence. Do what it says, then run `zsh build.sh` again.
+- **eve is switched on in System Settings but still asks.** This happens after a rebuild. Switch it off and on again there, then reopen eve.
+- **It says Claude is too old.** Press **Update**, or run `claude update` in Terminal. You don't need to change to ChatGPT.
+- **It asks you to sign in.** Press the sign-in button and finish on the page that opens.
+- **It can't hear you.** Check that eve is on in System Settings, Privacy & Security, Microphone. You can also type.
+- **"Open my downloads" works, but bigger jobs don't.** Downloads needs no AI, so check your AI's sign-in and your internet.
 
 ## If an AI is helping you install this
 
 You can give this page's link to an AI and ask it to help. Notes for that AI:
 
-- Check the Mac first: Apple chip, macOS 26, and Apple's command line tools (`xcode-select --install`). Say so if it doesn't fit.
-- Tell the person that eve needs to connect to their own Claude (through Claude Code) or ChatGPT (through the ChatGPT app), and that this uses their own plan. Without it, only the instant things below work.
-- The person must do any sign-in, and allow Accessibility and Screen & System Audio Recording, themselves.
+- **You are finished when** eve is open, its three permissions are on, one AI is signed in, and "open my downloads" opens the Downloads folder.
+- Check first: Apple chip, macOS 26 or newer, and Apple's command line tools. `build.sh` checks these too. If it stops, pass on its reason and fix that; don't change the source.
+- Ask which AI the person already uses, Claude or ChatGPT, and set up only that one. It uses their own plan.
+- If Claude is too old or signed out, update it (`claude update`) or have the person sign in. Don't tell them to switch to ChatGPT.
+- The person turns on the permissions and signs in themselves. Tell them where to look, then wait. Never ask for their password or a code.
+- Don't rebuild without a reason. Each new build can make macOS forget the permissions.
 
 ## How fast it is
 
@@ -69,7 +95,8 @@ That is the first move. Finishing a whole job takes longer, depending on how man
 
 ## Privacy
 
-- The window you are using, or a picture of it, goes to Anthropic, or to OpenAI if you chose ChatGPT, with each request that needs the AI.
+- When a job needs the AI, what's on your screen (the words and buttons in the window you are using, or a picture of it) is sent to your own Claude or ChatGPT, so to Anthropic or OpenAI. Simple things like "open my downloads" send nothing.
+- eve doesn't save pictures or video of your screen.
 - While phone control is on, a picture of your screen goes to your phone over your own Wi-Fi.
 - Your voice is turned into words on your Mac. The sound is never sent anywhere.
 - Finding pages from your browser history is off until you turn it on. The history is never sent anywhere.
