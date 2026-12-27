@@ -1,0 +1,190 @@
+import AppKit
+import EventKit
+
+/// Things done without looking for a button: an app's own menu commands, and the Mac's own reminders, calendar, notes, look and files.
+enum Native {
+    static let kinds: Set<String> = ["remind", "event", "note", "appearance", "file", "video"]
+
+    // MARK: Menus
+    struct Entry { var title: String, path: [String], enabled = true, el: AXUIElement? = nil }
+    static func plain(_ s: String) -> String { Match.plain(s.replacingOccurrences(of: "…", with: "").replacingOccurrences(of: "...", with: "")) }
+    /// "File > Export > PDF" as its parts.
+    static func parts(_ s: String) -> [String] { s.components(separatedBy: CharacterSet(charactersIn: ">›→")).map(plain).filter { !$0.isEmpty } }
+    enum Found { case one(Entry), many([Entry]), none }
+    /// The command that is meant: its own name must be the same, and the menus before it must be on the way to it.
+    static func find(_ want: [String], _ all: [Entry]) -> Found {
+        guard let name = want.last else { return .none }
+        func fits(_ e: Entry) -> Bool { var p = e.path.map(plain)[...]; for w in want.dropLast() { guard let i = p.firstIndex(of: w) else { return false }; p = p[(i + 1)...] }; return true }
+        var h = all.filter { plain($0.title) == name && fits($0) }
+        // Many commands carry a name after them: "Undo Typing", "Quit Word", "Close Tab".
+        if h.isEmpty { h = all.filter { plain($0.title).hasPrefix(name + " ") && fits($0) } }
+        if h.count > 1, h.contains(where: \.enabled) { h = h.filter(\.enabled) }
+        return h.isEmpty ? .none : h.count == 1 ? .one(h[0]) : .many(h)
+    }
+    /// Every command of an app. The Apple menu and Services are left out: they belong to the Mac and to other apps.
+    static func menus(_ app: AXUIElement, only first: String?, skip: Set<String> = []) -> [Entry] {
+        guard let bar = AX.el(app, kAXMenuBarAttribute) else { return [] }
+        let tops = AX.kids(bar).dropFirst().map { ($0, AX.str($0, kAXTitleAttribute)) }.filter { !skip.contains(plain($0.1)) }, end = Date().addingTimeInterval(1.5)
+        let mine = first.map { f in tops.filter { plain($0.1) == f } } ?? [], use = mine.isEmpty ? Array(tops) : mine
+        var out: [Entry] = [], q: [(AXUIElement, [String])] = use.map { ($0.0, [$0.1]) }, i = 0
+        while i < q.count, i < 900, Date() < end {
+            let (e, path) = q[i]; i += 1
+            for m in AX.kids(e, max: 4) where AX.str(m, kAXRoleAttribute) == "AXMenu" {
+                for k in AX.kids(m) {
+                    let t = AX.str(k, kAXTitleAttribute); guard !t.isEmpty, t != "Services", skip.isEmpty || !skip.contains(plain(t)) else { continue }
+                    let sub = !AX.kids(k, max: 1).isEmpty
+                    if sub { q.append((k, path + [t])) } else { out.append(Entry(title: t, path: path, enabled: AX.get(k, kAXEnabledAttribute) as? Bool ?? true, el: k)) }
+                }
+            }
+        }
+        return out
+    }
+    static func list(_ e: [Entry]) -> String { e.prefix(30).map { ($0.path + [$0.title]).joined(separator: " > ") + ($0.enabled ? "" : " (greyed out)") }.joined(separator: "; ") }
+
+    // MARK: Times
+    /// "2026-12-28T17:00" or "2026-12-28". Local time.
+    static func time(_ s: String) -> (date: Date, day: Bool)? {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current; f.isLenient = false
+        for (p, day) in [("yyyy-MM-dd'T'HH:mm:ss", false), ("yyyy-MM-dd'T'HH:mm", false), ("yyyy-MM-dd HH:mm", false), ("yyyy-MM-dd", true)] { f.dateFormat = p; if let d = f.date(from: s.trimmingCharacters(in: .whitespaces)) { return (d, day) } }
+        return nil
+    }
+    static func said(_ d: Date, day: Bool) -> String { let f = DateFormatter(); f.dateFormat = day ? "EEE d MMM" : "EEE d MMM, HH:mm"; return f.string(from: d) }
+
+    // MARK: Files
+    static var home = NSHomeDirectory()
+    /// A place in the user's own folders that Eve may tidy in. Nothing hidden, nothing private, and never a whole main folder.
+    static func place(_ s: String, main: Bool = false) throws -> URL {
+        var p = s.trimmingCharacters(in: .whitespaces); if p.hasPrefix("~") { p = home + p.dropFirst() } else if !p.hasPrefix("/") { p = home + "/" + p }
+        let u = URL(fileURLWithPath: p).standardizedFileURL, real = u.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(u.lastPathComponent), h = URL(fileURLWithPath: home).resolvingSymlinksInPath().path
+        guard real.path.hasPrefix(h + "/") else { throw Fail("Only files in the user's own folders.") }
+        let rest = String(real.path.dropFirst(h.count)); if Safety.privatePath(rest) { throw Fail("That looks private.") }
+        if !main, rest.split(separator: "/").count < 2 { throw Fail("That is one of the Mac's main folders. Leave it where it is.") }
+        return real
+    }
+    private static let tidies = try! NSRegularExpression(pattern: #"\b(?:renam\w*|mov\w*|put|cop(?:y|ies)|duplicat\w*|folders?|organi[sz]\w*|tid(?:y|ied)|sort\w*|clean\w*|call(?:ed)?|name[ds]?|files?|store|save|back ?up|group|drag)\b"#, options: .caseInsensitive)
+    static func asked(_ request: String) -> Bool { tidies.firstMatch(in: request, range: NSRange(request.startIndex..., in: request)) != nil }
+    /// Renames, moves, copies or makes a folder. Nothing is ever replaced.
+    static func file(_ op: String, _ path: String, _ to: String) throws -> String {
+        let fm = FileManager.default
+        if op == "new_folder" {
+            let u = try place(path); if fm.fileExists(atPath: u.path) { throw Fail("\"\(u.lastPathComponent)\" is there already.") }
+            try fm.createDirectory(at: u, withIntermediateDirectories: true); return "Made the folder \"\(u.lastPathComponent)\"."
+        }
+        let a = try place(path); guard fm.fileExists(atPath: a.path) else { throw Fail("\"\(a.lastPathComponent)\" isn't there. Use find_files to get its path.") }
+        var b: URL
+        switch op {
+        case "rename":
+            guard !to.contains("/"), !to.contains(":"), !to.isEmpty, !to.hasPrefix(".") else { throw Fail("Give only the new name in 'to'.") }
+            b = a.deletingLastPathComponent().appendingPathComponent(to)
+            // The kind of file stays as it is, whatever the new name says.
+            var d: ObjCBool = false; fm.fileExists(atPath: a.path, isDirectory: &d); if !a.pathExtension.isEmpty, !d.boolValue, b.pathExtension.lowercased() != a.pathExtension.lowercased() { b = b.appendingPathExtension(a.pathExtension) }
+        case "move", "copy":
+            b = try place(to, main: true); var d: ObjCBool = false
+            if fm.fileExists(atPath: b.path, isDirectory: &d), d.boolValue { b.appendPathComponent(a.lastPathComponent) }
+            guard fm.fileExists(atPath: b.deletingLastPathComponent().path) else { throw Fail("There is no folder \"\(b.deletingLastPathComponent().lastPathComponent)\". Make it first.") }
+        default: throw Fail("Use rename, move, copy or new_folder.")
+        }
+        _ = try place(b.path)
+        let same = a.path.lowercased() == b.path.lowercased() && op == "rename"        // only capitals change
+        if fm.fileExists(atPath: b.path), !same { throw Fail("\"\(b.lastPathComponent)\" is there already, and nothing is replaced.") }
+        if op == "copy" { try fm.copyItem(at: a, to: b); return "Copied it to \"\(b.deletingLastPathComponent().lastPathComponent)\"." }
+        try fm.moveItem(at: a, to: b); return op == "rename" ? "Renamed it to \"\(b.lastPathComponent)\"." : "Moved it to \"\(b.deletingLastPathComponent().lastPathComponent)\"."
+    }
+
+    // MARK: Reminders and calendar
+    private static let store = EKEventStore()
+    #if TESTING
+    static var fake: ((String) -> Void)?
+    #endif
+    static func remind(_ text: String, _ when: (date: Date, day: Bool)?) async throws {
+        #if TESTING
+        if let fake { return fake("remind \(text) \(when.map { said($0.date, day: $0.day) } ?? "-")") }
+        #endif
+        guard (try? await store.requestFullAccessToReminders()) == true else { throw Fail("Eve isn't allowed to use Reminders. The user can allow it in System Settings, under Privacy, Reminders. Otherwise do it in the Reminders app.") }
+        let r = EKReminder(eventStore: store); r.title = text; guard let c = store.defaultCalendarForNewReminders() else { throw Fail("There is no list for reminders yet. Use the Reminders app.") }; r.calendar = c
+        if let w = when { r.dueDateComponents = Calendar.current.dateComponents(w.day ? [.year, .month, .day] : [.year, .month, .day, .hour, .minute], from: w.date); if !w.day { r.addAlarm(EKAlarm(absoluteDate: w.date)) } }
+        try store.save(r, commit: true)
+    }
+    static func event(_ text: String, _ from: (date: Date, day: Bool), _ until: Date?) async throws {
+        #if TESTING
+        if let fake { return fake("event \(text) \(said(from.date, day: from.day)) \(until.map { said($0, day: false) } ?? "-")") }
+        #endif
+        guard (try? await store.requestWriteOnlyAccessToEvents()) == true else { throw Fail("Eve isn't allowed to use Calendar. The user can allow it in System Settings, under Privacy, Calendars. Otherwise do it in the Calendar app.") }
+        let e = EKEvent(eventStore: store); e.title = text; e.startDate = from.date; e.isAllDay = from.day; e.endDate = until ?? (from.day ? from.date : from.date.addingTimeInterval(3600)); e.calendar = store.defaultCalendarForNewEvents
+        guard e.calendar != nil else { throw Fail("There is no calendar yet. Use the Calendar app.") }; try store.save(e, span: .thisEvent)
+    }
+    // MARK: Apps that take orders
+    /// The words are handed over apart from the order, so nothing in them can be taken for one.
+    static func tell(_ lines: [String], _ words: [String], app: String) throws {
+        #if TESTING
+        if let fake { return fake("tell \(app) \(words.joined(separator: "|"))") }
+        #endif
+        let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = lines.flatMap { ["-e", $0] } + ["--"] + words; p.standardOutput = o; p.standardError = o
+        try p.run(); let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        if p.terminationStatus != 0 { throw Fail(String(decoding: d, as: UTF8.self).contains("-1743") ? "Eve isn't allowed to control \(app). The user can allow it in System Settings, under Privacy, Automation. Otherwise do it by clicking." : "\(app) didn't take that. Do it by clicking.") }
+    }
+    static func escape(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
+    static func html(_ s: String) -> String { s.components(separatedBy: "\n").enumerated().map { "<div>" + ($0 == 0 ? "<b>" + escape($1) + "</b>" : $1.isEmpty ? "<br>" : escape($1)) + "</div>" }.joined() }
+}
+
+extension Tools {
+    func native(_ name: String, _ a: [String: Any]) async throws -> Done {
+        try live(); spoil(name)
+        func when(_ k: String) throws -> (date: Date, day: Bool)? { guard let s = a[k] as? String, !s.isEmpty else { return nil }; guard let t = Native.time(s) else { throw Fail("'\(k)' must look like 2026-12-28T17:00.") }; return t }
+        var said: String
+        switch name {
+        case "remind":
+            let t = try str(a, "text"), w = try when("when"); if let w, !w.day, w.date < Date() { throw Fail("That time has passed. It is now \(Native.said(Date(), day: false)).") }
+            note("Adding a reminder"); try await Native.remind(t, w); said = "Added the reminder" + (w.map { " for " + Native.said($0.date, day: $0.day) } ?? "") + "."; receipt = "Reminder: \(Safety.short(t, 40))" + (w.map { ", " + Native.said($0.date, day: $0.day) } ?? "")
+        case "event":
+            guard let w = try when("when") else { throw Fail("Give 'when', like 2026-12-28T17:00.") }; let u = try when("until"); if let u, u.date < w.date { throw Fail("It ends before it starts.") }
+            note("Adding it to the calendar"); try await Native.event(try str(a, "text"), w, u?.date); said = "Added to the calendar for \(Native.said(w.date, day: w.day))."; receipt = "Calendar: \(Safety.short(try str(a, "text"), 40)), \(Native.said(w.date, day: w.day))"
+        case "note":
+            note("Making a note"); let t = try str(a, "text"); if Safety.hasCardNumber(t) { throw Fail("That looks like a card number. The user must write that down.") }
+            try Native.tell(["on run argv", "tell application \"Notes\"", "set n to make new note with properties {body:item 1 of argv}", "show n", "activate", "end tell", "end run"], [Native.html(t)], app: "Notes"); said = "Made the note."
+        case "appearance":
+            let d = try str(a, "to").lowercased(); guard ["dark", "light"].contains(d) else { throw Fail("Use dark or light.") }
+            note("Switching to \(d) mode"); try Native.tell(["on run argv", "tell application \"System Events\" to tell appearance preferences to set dark mode to (item 1 of argv is \"dark\")", "end run"], [d], app: "System Events"); said = "The Mac is in \(d) mode."
+        case "file":
+            let op = try str(a, "op"), p = try str(a, "path"), to = a["to"] as? String ?? ""
+            if !Native.asked(request) { try await passes(.ask("\(op == "new_folder" ? "Make the folder" : op.capitalized) “\(Safety.short((p as NSString).lastPathComponent, 40))”?")) }
+            note(op == "copy" ? "Copying a file" : op == "new_folder" ? "Making a folder" : "Moving a file"); do { said = try Native.file(op, p, to) } catch let f as Fail { throw f } catch { throw Fail("The Mac didn't allow that: \(Safety.short(error.localizedDescription, 80))") }
+        case "video": said = try await video(a)
+        default: throw Fail("No such tool.")
+        }
+        try live(); return Done(said, screen.scan())
+    }
+    /// Chooses a command from the front app's menus without opening them.
+    func menu(_ a: [String: Any]) async throws -> Done {
+        try await ready(); let path = try str(a, "label"), want = Native.parts(path); guard !want.isEmpty else { throw Fail("Give the command, like File > Duplicate.") }
+        let before = screen.before(); if let p = before.problem { throw Fail(p) }
+        guard let app = Screen.frontApp else { throw Fail("No app is in front.") }
+        let all = commands(app, want.count > 1 ? want[0] : nil)
+        let e: Native.Entry
+        switch Native.find(want, all) {
+        case .one(let x): e = x
+        case .many(let h): throw Fail("Several commands are called that: \(Native.list(h)). Give the whole path.")
+        case .none:
+            let near = all.filter { x in want.last!.split(separator: " ").contains { w in w.count > 3 && Native.plain(x.title).contains(w) } }
+            throw Fail("There is no such command in \(before.app). " + (near.isEmpty ? all.isEmpty ? "It has no menus. Use its buttons." : "Its commands: \(Native.list(all.filter(\.enabled)))." : "Close to it: \(Native.list(near))."), look: true)
+        }
+        guard e.enabled else { throw Fail("\"\(e.title)\" is greyed out right now.", look: true) }
+        let what = a["what"] as? String ?? ""
+        try await passes(Safety.click(bundle: before.bundle, label: e.title, described: what, role: "AXMenuItem", alert: alert(before.bundle), intent: intent))
+        guard Screen.frontApp?.processIdentifier == app.processIdentifier else { throw Fail("The screen changed.", look: true) }
+        try live(); spoil("a menu command"); note(e.title); choose(e)
+        let l = await settle(before, grace: e.title.hasSuffix("…") || e.title.hasSuffix("...") ? 0.8 : 0.35, cap: 1.5); return Done(effect("Chose \"\(e.title)\" from the menu.", before, l), l)
+    }
+    private func commands(_ app: NSRunningApplication, _ first: String?) -> [Native.Entry] {
+        #if TESTING
+        if let m = screen.fakeMenus { return m }
+        #endif
+        return Native.menus(AXUIElementCreateApplication(app.processIdentifier), only: first)
+    }
+    private func choose(_ e: Native.Entry) {
+        #if TESTING
+        if screen.fakeMenus != nil { screen.fakeChose?(e); return }
+        #endif
+        if let el = e.el { _ = screen.press(el) }
+    }
+}
