@@ -4,26 +4,19 @@ import Foundation
 enum AI: String {
     case claude, codex
     var name: String { self == .claude ? "Claude" : "ChatGPT" }
-    var program: String? {
-        #if TESTING
-        if let p = ProcessInfo.processInfo.environment["JARVIS_CLAUDE"], self == .claude { return p }
-        if let p = ProcessInfo.processInfo.environment["JARVIS_CODEX"], self == .codex { return p }
-        #endif
-        let h = NSHomeDirectory(), own = "ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
-        let l = self == .claude ? ["/opt/homebrew/bin/claude", "/usr/local/bin/claude", h + "/.local/bin/claude"]
-            : ["/Applications/" + own, h + "/Applications/" + own, "/opt/homebrew/bin/codex", "/usr/local/bin/codex", h + "/.local/bin/codex"]        // the ChatGPT app brings its own
-        return l.first { FileManager.default.isExecutableFile(atPath: $0) }
-    }
+    /// The copy to use. Connect finds it.
+    var program: String? { Connect.path(self) }
     static var picked: AI? {
         get { UserDefaults.standard.string(forKey: "ai").flatMap(AI.init) }
         set { UserDefaults.standard.set(newValue?.rawValue, forKey: "ai") }
     }
-    /// The one the user chose, or else whichever is on this Mac.
+    /// The one the user chose, or else the one that works.
     static var now: AI {
         #if TESTING
+        if Connect.pretend != nil { return choose(Connect.chosen ?? Connect.auto) { $0.program != nil } }
         return ProcessInfo.processInfo.environment["JARVIS_AI"].flatMap(AI.init) ?? .claude
         #else
-        return choose(picked) { $0.program != nil }
+        return choose(picked ?? Connect.auto) { $0.program != nil }
         #endif
     }
     static func choose(_ p: AI?, has: (AI) -> Bool) -> AI { let w = p ?? .claude, o: AI = w == .claude ? .codex : .claude; return !has(w) && has(o) ? o : w }
@@ -49,7 +42,7 @@ final class Codex {
     init(_ write: @escaping ([String: Any]) -> Void) { out = write }
 
     private func ask(_ m: String, _ p: [String: Any]) { count += 1; asked[count] = m; out(["id": count, "method": m, "params": p]) }
-    func begin() { ask("initialize", ["clientInfo": ["name": "eve", "title": "Eve", "version": "1"], "capabilities": ["experimentalApi": true, "requestAttestation": false]]) }
+    func begin() { ask("initialize", ["clientInfo": ["name": "eve", "title": "eve", "version": "1"], "capabilities": ["experimentalApi": true, "requestAttestation": false]]) }
 
     /// The quickest model that is still right. Names change, so it is picked from the list Codex gives.
     static func quickest(_ l: [[String: Any]]) -> String? {

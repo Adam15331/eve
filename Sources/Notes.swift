@@ -22,22 +22,30 @@ struct NoteView: View {
         Group {
             if let q = m.question {
                 Note { VStack(alignment: .leading, spacing: 12) { words(q); HStack(spacing: 8) { choice("Yes", main: true) { m.decide(true) }; choice("No", main: false) { m.decide(false) } } } }
+            } else if let c = m.card {
+                if !c.text.isEmpty { Note { VStack(alignment: .leading, spacing: 12) {
+                    words(c.text, c.detail)
+                    HStack(spacing: 8) { if let b = c.button { choice(b, main: true) { m.setup.press() } }; choice("Not now", main: false) { m.setup.skip() }; Text(c.progress).font(.system(size: 13)).opacity(0.6).padding(.leading, 6) }.fixedSize().id(c)
+                } } }
             } else if let n = m.note {
                 Note { VStack(alignment: .leading, spacing: 12) {
-                    words(m.writing ? n + " \u{25CF}" : n)
-                    if m.needSignIn { choice(m.signingIn ? "Open the page again" : "Sign in to \(AI.now.name)", main: true) { m.signIn() } }
-                    else if let b = m.noteButton { HStack(spacing: 8) { choice(b.name, main: true) { b.go() }; choice("Not now", main: false) { m.dismiss() } } }
+                    words(m.writing ? n + " \u{25CF}" : n, m.noteDetail)
+                    if let b = m.noteButton { HStack(spacing: 8) { choice(b.name, main: true) { b.go() }; choice("Not now", main: false) { m.dismiss() } } }
+                    else if m.needSignIn { choice(m.signingIn ? "Open the page again" : "Sign in", main: true) { m.signIn() } }
                 } }.onTapGesture { if !m.needSignIn && m.noteButton == nil { m.clearNote() } }
             }
         }.padding(22).fixedSize()
     }
     private func words(_ s: String) -> some View { let z = Fit.size(s, max: s.count > 420 ? 640 : Self.widest); return Text(s).frame(width: z.width, alignment: .leading).frame(minHeight: z.height).fixedSize(horizontal: false, vertical: true) }
+    @ViewBuilder private func words(_ s: String, _ detail: String?) -> some View {
+        if let d = detail { VStack(alignment: .leading, spacing: 6) { words(s); Text(d).font(.system(size: 14)).opacity(0.65).fixedSize() } } else { words(s) }
+    }
     private func choice(_ s: String, main: Bool, _ go: @escaping () -> Void) -> some View {
         Button(action: go) { Text(s).font(.system(size: 14, weight: .semibold)).foregroundStyle(main ? .black : .white).padding(.horizontal, 16).frame(height: 30).background(Capsule().fill(main ? .white : .white.opacity(0.2))) }.buttonStyle(.plain)
     }
 }
 
-/// The note floats near the top left of whatever window the user is working in.
+/// The note always sits at the top left of the screen.
 /// Takes clicks without ever taking the keyboard away from the user's app.
 final class ClickHost<V: View>: NSHostingView<V> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
 final class QuietPanel: NSPanel { override var canBecomeKey: Bool { false } }
@@ -50,55 +58,23 @@ final class NotePanel {
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.level = .statusBar; panel.hidesOnDeactivate = false; panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]; panel.contentView = host
     }
-    func update(move: Bool = false) {
-        let now = m.question ?? m.note ?? ""
+    func update() {
+        let now = m.question ?? m.card?.text ?? m.note ?? ""
         if now.isEmpty {
-            placing = false
             guard !shown.isEmpty else { return }
             if m.leaveNow { m.leaveNow = false; shown = ""; panel.orderOut(nil); return }
             shown = ""; NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; panel.animator().alphaValue = 0 }) { if self.shown.isEmpty { self.panel.orderOut(nil) } }
             return
         }
         host.layoutSubtreeIfNeeded(); let z = host.fittingSize
-        // Stays put while the same note is up.
-        if !move, now == shown, panel.isVisible, panel.frame.size == z { return }
-        // An answer still being written grows where it is.
-        if !move, !shown.isEmpty, now.hasPrefix(shown), m.question == nil, panel.isVisible || placing {
-            shown = now
-            if panel.isVisible { var f = panel.frame; let s = (panel.screen ?? m.home())?.visibleFrame ?? f; f.origin.y = max(f.maxY - z.height, s.minY); f.size = z; f.origin.x = max(s.minX, min(f.minX, s.maxX - z.width)); panel.setFrame(f, display: true) }
-            return
-        }
-        let area = NotePanel.workArea(m.home()), spots = NotePanel.spots(z, area, avoid: m.taken()); turn += 1; let mine = turn
-        let fresh = shown.isEmpty; shown = now; placing = true
+        guard let home = (m.home() ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
+        let fresh = shown.isEmpty || !panel.isVisible, f = NotePanel.spot(z, home); shown = now
         if fresh { panel.alphaValue = 0 }
-        func put(_ o: CGPoint) {
-            guard mine == turn, !shown.isEmpty else { return }; turn += 1; placing = false
-            host.layoutSubtreeIfNeeded(); let was = z, z = host.fittingSize, o = CGPoint(x: max(area.minX, min(o.x, area.maxX - z.width)), y: max(area.minY, o.y + was.height - z.height))        // it may have grown while a place was found
-            panel.setFrame(.init(origin: .init(x: o.x.rounded(), y: o.y.rounded()), size: z), display: true); panel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 1 }
-        }
-        // Sits beside System Settings, so it never covers the switch.
-        if Screen.frontApp?.bundleIdentifier == "com.apple.systempreferences", let s = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: area.midX, y: area.midY)) })?.visibleFrame, area.width < s.width - 40 {
-            put(.init(x: area.maxX + z.width <= s.maxX ? area.maxX : area.minX - z.width >= s.minX ? area.minX - z.width : spots[0].x, y: area.maxY - z.height - 40)); return
-        }
-        // Normally near the top left. If that would cover something, it goes where there is free space.
-        Task { @MainActor in if let p = await Peek.look(area) { put(NotePanel.best(spots, z, p)) } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { put(spots[0]) }
+        if panel.frame != f { panel.setFrame(f, display: true) }
+        if fresh { panel.orderFrontRegardless(); NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 1 } }
     }
-    private var turn = 0, placing = false
-    /// Places to try, favourite first: near the top left, then the other edges. The view has 22 points of clear edge for its shadow.
-    static func spots(_ z: CGSize, _ a: CGRect, avoid: [CGRect]) -> [CGPoint] {
-        let l = a.minX + 18, r = a.maxX - z.width - 18, t = a.maxY - z.height - 44, b = a.minY + 18, my = a.midY - z.height / 2, mx = a.midX - z.width / 2
-        let all = [CGPoint(x: l, y: t), .init(x: l, y: (t + my) / 2), .init(x: l, y: my), .init(x: r, y: t), .init(x: r, y: (t + my) / 2), .init(x: r, y: my), .init(x: l, y: (b + my) / 2), .init(x: r, y: (b + my) / 2), .init(x: l, y: b), .init(x: r, y: b), .init(x: mx, y: b), .init(x: mx, y: t)]
-            .map { CGPoint(x: max(a.minX, min($0.x, a.maxX - z.width)), y: max(a.minY, min($0.y, a.maxY - z.height))) }
-        let clear = all.filter { p in !avoid.contains { CGRect(origin: p, size: z).insetBy(dx: 16, dy: 16).intersects($0) } }
-        return clear.isEmpty ? all : clear
-    }
-    static func best(_ spots: [CGPoint], _ z: CGSize, _ p: Peek) -> CGPoint {
-        let busy = spots.map { p.busy(CGRect(origin: $0, size: z).insetBy(dx: 18, dy: 18)) }
-        if busy[0] < 0.015 { return spots[0] }
-        return zip(spots, busy.enumerated().map { $0.element + Double($0.offset) * 0.0012 }).min { $0.1 < $1.1 }!.0
-    }
+    /// Always the same place: the top left of the screen, just below the height of the bar. Longer notes grow down from there. The view has 22 points of clear edge for its shadow.
+    static func spot(_ z: CGSize, _ s: CGRect) -> CGRect { CGRect(x: (s.minX + 4).rounded(), y: max(s.minY, s.maxY - 58 - z.height).rounded(), width: z.width, height: z.height) }
     /// The front app's window, or the whole screen if there isn't a good one.
     static func workArea(_ home: NSScreen?) -> CGRect {
         let top = NSScreen.screens.first?.frame.maxY ?? 0
@@ -110,39 +86,6 @@ final class NotePanel {
             }
         }
         return (home ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
-    }
-}
-
-/// A small grey picture of the window, used only to find empty space. It is never saved or sent.
-struct Peek {
-    let area: CGRect, w: Int, h: Int, px: [UInt8]
-    @MainActor static func look(_ area: CGRect) async -> Peek? {
-        #if TESTING
-        if let f = ProcessInfo.processInfo.environment["JARVIS_PEEK"], let i = NSImage(contentsOfFile: f)?.cgImage(forProposedRect: nil, context: nil, hints: nil) { return Peek(i, area) }
-        #endif
-        guard CGPreflightScreenCaptureAccess(), let s = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: area.midX, y: area.midY)) }),
-              let id = s.deviceDescription[.init("NSScreenNumber")] as? CGDirectDisplayID,
-              let c = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true), let d = c.displays.first(where: { $0.displayID == id }) else { return nil }
-        let g = SCStreamConfiguration(); g.sourceRect = CGRect(x: area.minX - s.frame.minX, y: s.frame.maxY - area.maxY, width: area.width, height: area.height)
-        g.width = Int(area.width / 2); g.height = Int(area.height / 2); g.showsCursor = false
-        guard let i = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: d, excludingApplications: c.applications.filter { $0.processID == getpid() }, exceptingWindows: []), configuration: g) else { return nil }
-        return Peek(i, area)
-    }
-    init?(_ i: CGImage, _ area: CGRect) {
-        self.area = area; w = Int(area.width / 2); h = Int(area.height / 2); guard w > 8, h > 8 else { return nil }
-        var b = [UInt8](repeating: 0, count: w * h); let (w, h) = (w, h)
-        let ok = b.withUnsafeMutableBytes { m -> Bool in
-            guard let c = CGContext(data: m.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
-            c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h)); return true
-        }
-        guard ok else { return nil }; px = b
-    }
-    /// The share of points here that sit on an edge, such as text or buttons. Nearly 0 for empty space.
-    func busy(_ r: CGRect) -> Double {
-        let x0 = max(0, Int((r.minX - area.minX) / 2)), x1 = min(w - 1, Int((r.maxX - area.minX) / 2)), y0 = max(0, Int((area.maxY - r.maxY) / 2)), y1 = min(h - 1, Int((area.maxY - r.minY) / 2))
-        guard x1 > x0, y1 > y0 else { return 1 }; var n = 0
-        for y in y0..<y1 { for x in x0..<x1 { let p = Int(px[y * w + x]); if abs(p - Int(px[y * w + x + 1])) > 22 || abs(p - Int(px[(y + 1) * w + x])) > 22 { n += 1 } } }
-        return Double(n) / Double((x1 - x0) * (y1 - y0))
     }
 }
 

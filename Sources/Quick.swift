@@ -30,6 +30,7 @@ enum Direct {
     private static let way = rx(#"^(?:(?:get|show|give) me )?(?:the )?directions (?:to|for) (?:the )?(.+)$"#)
     private static let quit = rx(#"^(?:close|quit|exit|shut)(?: (?:out of|down))? (?:the )?(.+?)(?: app| application)?$"#)
     private static let setVolume = rx(#"^(?:set|put|turn)(?: the| my)? volume (?:to|at) (\d{1,3})(?: ?%| percent)?$"#)
+    private static let looks = rx(#"^(?:(?:turn|switch|put) on |(?:switch|change|go|turn|set)(?: my mac| the mac| my computer| it)? (?:in)?to |use |enable |put (?:my mac|the mac|my computer) (?:in|on|into) )?(dark|light) mode(?: on)?(?: on my (?:mac|computer|laptop))?$"#), unlooks = rx(#"^(?:(?:turn|switch) off (dark|light) mode|(?:turn|switch) (dark|light) mode off|(?:disable|exit|leave|get out of) (dark|light) mode)(?: on my (?:mac|computer|laptop))?$"#), turnOn = rx(#"^(?:turn|switch) (dark|light) mode on$"#)
     private static let keys: [String: String] = ["enter": "return", "return": "return", "escape": "escape", "esc": "escape", "space": "space", "spacebar": "space", "space bar": "space", "tab": "tab", "backspace": "delete", "up arrow": "up", "down arrow": "down", "left arrow": "left", "right arrow": "right"]
     /// Works in any app.
     private static let anywhere: [String: (String, String)] = {
@@ -72,8 +73,10 @@ enum Direct {
         if quieter.contains(t) { return .act("volume", ["by": "-12"], "Turning it down", "turned the volume down") }
         // In a call, "mute" means the microphone.
         let call = browser || ["zoom", "discord", "teams", "facetime", "slack", "webex", "skype", "whatsapp"].contains { front.lowercased().contains($0) }
-        if !call || t.contains("volume") || t.contains("sound") || t.contains("my mac"), ["mute", "mute it", "mute the volume", "mute the sound", "mute my mac", "unmute", "unmute it", "unmute the sound"].contains(t) { return .act("volume", ["mute": t.hasPrefix("un") ? "no" : "yes"], "Working", t.hasPrefix("un") ? "unmuted the sound" : "muted the sound") }
+        if !call || t.contains("volume") || t.contains("sound") || t.contains("my mac"), ["mute", "mute it", "mute the volume", "mute the sound", "mute my mac", "unmute", "unmute it", "unmute the sound", "unmute the volume", "unmute my mac"].contains(t) { return .act("volume", ["mute": t.hasPrefix("un") ? "no" : "yes"], "Working", t.hasPrefix("un") ? "unmuted the sound" : "muted the sound") }
         if let m = take(setVolume, t), let n = Int(m[1]), n <= 100 { return .act("volume", ["to": "\(n)"], "Setting the volume", "set the volume to \(n)") }
+        if let m = take(looks, t) ?? take(turnOn, t) { return .act("appearance", ["to": m[1]], "Switching to \(m[1]) mode", "switched the Mac to \(m[1]) mode") }
+        if let m = take(unlooks, t) { let d = m.dropFirst().contains("dark") ? "light" : "dark"; return .act("appearance", ["to": d], "Switching to \(d) mode", "switched the Mac to \(d) mode") }
         if let m = take(quit, t), let a = known[Model.plain(m[1])], a != "Finder" { return .act("quit_app", ["name": a], "Closing \(a)", "closed \(a)") }
         if ["what time is it", "what's the time", "what is the time", "tell me the time"].contains(t) { return .answer("time") }
         if ["what day is it", "what's the date", "what is the date", "what's today's date", "what day is it today", "what is today's date", "what's the date today"].contains(t) { return .answer("date") }

@@ -100,7 +100,7 @@ enum Native {
         #if TESTING
         if let fake { return fake("remind \(text) \(when.map { said($0.date, day: $0.day) } ?? "-")") }
         #endif
-        guard (try? await store.requestFullAccessToReminders()) == true else { throw Fail("Eve isn't allowed to use Reminders. The user can allow it in System Settings, under Privacy, Reminders. Otherwise do it in the Reminders app.") }
+        guard (try? await store.requestFullAccessToReminders()) == true else { throw Fail("eve isn't allowed to use Reminders. The user can allow it in System Settings, under Privacy, Reminders. Otherwise do it in the Reminders app.") }
         let r = EKReminder(eventStore: store); r.title = text; guard let c = store.defaultCalendarForNewReminders() else { throw Fail("There is no list for reminders yet. Use the Reminders app.") }; r.calendar = c
         if let w = when { r.dueDateComponents = Calendar.current.dateComponents(w.day ? [.year, .month, .day] : [.year, .month, .day, .hour, .minute], from: w.date); if !w.day { r.addAlarm(EKAlarm(absoluteDate: w.date)) } }
         try store.save(r, commit: true)
@@ -109,7 +109,7 @@ enum Native {
         #if TESTING
         if let fake { return fake("event \(text) \(said(from.date, day: from.day)) \(until.map { said($0, day: false) } ?? "-")") }
         #endif
-        guard (try? await store.requestWriteOnlyAccessToEvents()) == true else { throw Fail("Eve isn't allowed to use Calendar. The user can allow it in System Settings, under Privacy, Calendars. Otherwise do it in the Calendar app.") }
+        guard (try? await store.requestWriteOnlyAccessToEvents()) == true else { throw Fail("eve isn't allowed to use Calendar. The user can allow it in System Settings, under Privacy, Calendars. Otherwise do it in the Calendar app.") }
         let e = EKEvent(eventStore: store); e.title = text; e.startDate = from.date; e.isAllDay = from.day; e.endDate = until ?? (from.day ? from.date : from.date.addingTimeInterval(3600)); e.calendar = store.defaultCalendarForNewEvents
         guard e.calendar != nil else { throw Fail("There is no calendar yet. Use the Calendar app.") }; try store.save(e, span: .thisEvent)
     }
@@ -121,7 +121,7 @@ enum Native {
         #endif
         let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = lines.flatMap { ["-e", $0] } + ["--"] + words; p.standardOutput = o; p.standardError = o
         try p.run(); let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
-        if p.terminationStatus != 0 { throw Fail(String(decoding: d, as: UTF8.self).contains("-1743") ? "Eve isn't allowed to control \(app). The user can allow it in System Settings, under Privacy, Automation. Otherwise do it by clicking." : "\(app) didn't take that. Do it by clicking.") }
+        if p.terminationStatus != 0 { throw Fail(String(decoding: d, as: UTF8.self).contains("-1743") ? "eve isn't allowed to control \(app). The user can allow it in System Settings, under Privacy, Automation. Otherwise do it by clicking." : "\(app) didn't take that. Do it by clicking.") }
     }
     static func escape(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
     static func html(_ s: String) -> String { s.components(separatedBy: "\n").enumerated().map { "<div>" + ($0 == 0 ? "<b>" + escape($1) + "</b>" : $1.isEmpty ? "<br>" : escape($1)) + "</div>" }.joined() }
@@ -145,6 +145,7 @@ extension Tools {
         case "appearance":
             let d = try str(a, "to").lowercased(); guard ["dark", "light"].contains(d) else { throw Fail("Use dark or light.") }
             note("Switching to \(d) mode"); try Native.tell(["on run argv", "tell application \"System Events\" to tell appearance preferences to set dark mode to (item 1 of argv is \"dark\")", "end run"], [d], app: "System Events"); said = "The Mac is in \(d) mode."
+            if Tools.instant { return Done(said) }        // nobody needs the screen
         case "file":
             let op = try str(a, "op"), p = try str(a, "path"), to = a["to"] as? String ?? ""
             if !Native.asked(request) { try await passes(.ask("\(op == "new_folder" ? "Make the folder" : op.capitalized) “\(Safety.short((p as NSString).lastPathComponent, 40))”?")) }

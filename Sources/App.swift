@@ -25,7 +25,6 @@ final class Model: ObservableObject {
     struct NoteButton { let name: String; let go: () -> Void }
     @Published var noteButton: NoteButton?
     /// Where Eve itself is already showing something.
-    var taken: () -> [CGRect] = { [] }
     var home: () -> NSScreen? = { nil }, changed: () -> Void = {}
     @Published var needSignIn = false
     @Published var signingIn = false
@@ -34,6 +33,13 @@ final class Model: ObservableObject {
     private(set) var questionID = ""
     let tools = Tools(), voice = Voice(); lazy var brain = Brain(tools)
     lazy var teach = Teach(self)
+    /// The first-run steps. Their card covers `note`, which shows again once they are done.
+    lazy var setup = Setup(self)
+    /// Called when clicking and typing has just been switched on.
+    var allowed: () -> Void = {}
+    /// A smaller line under the note.
+    @Published var noteDetail: String?
+    @Published var card: Guide.Card? { didSet { changed() } }
     private var answer: CheckedContinuation<Bool, Never>?
     var refocus: () -> Void = {}
     var clearMarks: () -> Void = {}
@@ -53,8 +59,8 @@ final class Model: ObservableObject {
     static var patience = 25.0, lastPatience = 30.0, slowTool = 60.0, askPatience = 120.0
     func say(_ s: String) { hintOff?.invalidate(); hint = s; hintOff = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in self?.hint = nil } }
     /// Shows a small note, then takes it away after enough time to read it.
-    func tell(_ s: String, stay: Bool = false, answer: Bool = false, button: NoteButton? = nil) {
-        fade?.invalidate(); noteButton = button; writing = false
+    func tell(_ s: String, stay: Bool = false, answer: Bool = false, button: NoteButton? = nil, detail: String? = nil) {
+        fade?.invalidate(); noteButton = button; noteDetail = detail; writing = false
         #if TESTING
         print("note:", s)
         #endif
@@ -68,15 +74,15 @@ final class Model: ObservableObject {
         // Only an answer is worth showing as it is written. Words around an action are not.
         guard s.isEmpty || (Terse.question(last) && !brain.acted) else { return }
         if s.isEmpty { if writing { clearNote() }; return }
-        fade?.invalidate(); noteButton = nil; writing = true; note = Terse.answer(s, to: last); changed()
+        fade?.invalidate(); noteButton = nil; noteDetail = nil; writing = true; note = Terse.answer(s, to: last); changed()
     }
-    func clearNote() { writing = false; fade?.invalidate(); note = nil; noteButton = nil; changed() }
+    func clearNote() { writing = false; fade?.invalidate(); note = nil; noteButton = nil; noteDetail = nil; changed() }
 
     enum Need { case control, sight }
     /// Asks for a permission once, notices when it is switched on, and then carries on with the request.
     func need(_ n: Need, again: Bool) {
         if again, needing == n, watch?.isValid == true { return }        // already showing what to do
-        let ask = alone; watch?.invalidate(); needing = n; Log.add("permission needed")
+        setup.stepAside(); let ask = alone; watch?.invalidate(); needing = n; Log.add("permission needed")
         let front = Screen.frontApp, back = front?.bundleIdentifier == "com.apple.systempreferences" || front == .current ? nil : front
         // macOS may close and reopen Eve itself, so the request is kept safe first.
         let save = { if again, !ask.isEmpty { UserDefaults.standard.set(["ask": ask, "at": Date(), "app": back?.bundleIdentifier ?? ""], forKey: "resume") } }
@@ -84,24 +90,25 @@ final class Model: ObservableObject {
         if has(), !again { say("Already on"); return }
         if has() {
             // Switched on a moment ago: the watch below repeats the request, but only once.
-            if raced { tell("It's on. Now quit and reopen Eve."); return }; raced = true
+            if raced { tell("Nearly there! Quit eve and open it again."); return }; raced = true
         } else if n == .control {
             _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false] as CFDictionary)
-            tell("Turn on Eve under Accessibility, so I can click for you.", stay: true, button: .init(name: "Open Settings") {
+            tell((again ? "To do that, I need" : "Let's get") + " clicking and typing switched on.", stay: true, button: .init(name: "Open Settings") {
                 save(); _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-                Permissions.openPane("Accessibility"); self.tell("Switch on Eve in the list.", stay: true)
-            })
+                Permissions.openPane("Accessibility"); self.tell(Guide.find, stay: true, detail: Guide.stops)
+            }, detail: Guide.stops)
         } else {
-            tell("Turn on Eve under Screen Recording, so I can see.", stay: true, button: .init(name: "Open Settings") {
+            tell((again ? "To do that, I need" : "Let's get") + " screen access switched on.", stay: true, button: .init(name: "Open Settings") {
                 save(); _ = CGRequestScreenCaptureAccess(); Permissions.openPane("ScreenCapture")
-                self.tell("Switch on Eve, then press Reopen.", stay: true, button: .init(name: "Reopen") { save(); Permissions.reopen() })
-            })
+                self.tell(Guide.back, stay: true, button: .init(name: "Continue") { save(); Permissions.reopen() }, detail: Guide.sees)
+            }, detail: Guide.sees)
         }
         var tries = 0
         watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
             tries += 1; guard let self else { return t.invalidate() }; if tries >= 600 { t.invalidate(); self.clearNote(); return }
             if has() {
                 if again, !ask.isEmpty, self.busy { return }        // Claude is still finishing; the request is repeated right after
+                if n == .control { self.allowed() }
                 t.invalidate(); self.clearNote(); again && !ask.isEmpty ? self.resume(ask, in: back?.bundleIdentifier ?? "") : self.say("All set")
             }
         }
@@ -133,7 +140,7 @@ final class Model: ObservableObject {
             case .failed(let s): self.decide(false); self.recover(.of(s))
             case .signIn:
                 Log.add("sign-in needed"); self.decide(false); if !self.last.isEmpty { self.held = (self.alone, Date()) }
-                self.needSignIn = true; self.tell("Sign in to \(AI.now.name) once.", stay: true)
+                self.signedOut()
             }
         }
         voice.partial = { p in
@@ -182,9 +189,9 @@ final class Model: ObservableObject {
         }
         voice.goesOn = { self.brain.drop() }
         voice.nothing = { self.brain.drop() }
-        voice.state = { if !$0 { self.brain.drop() }; self.listening = $0; Clap.eveListens($0); if !$0 { self.earsOff = Date() }; if $0 { self.refocus() }; if !$0 { self.level = 0; self.quiet() } }
+        voice.state = { if !$0 { self.brain.drop() }; self.listening = $0; if $0 { self.refocus() }; if !$0 { self.level = 0; self.quiet() } }
         voice.level = { self.level = $0 }
-        voice.problem = { self.tell($0) }
+        voice.problem = { self.setup.stepAside(); self.tell($0, button: $0.contains("microphone switched on") ? .init(name: "Open Settings") { Permissions.openPane("Microphone") } : nil) }
         Net.start(); checkSignIn()
     }
     private func quiet() { talkOff?.invalidate(); talkOff = nil; hearing = false; tools.userTalking = false }
@@ -211,23 +218,24 @@ final class Model: ObservableObject {
     private func recover(_ w: Why) {
         guard !last.isEmpty else { return }        // the user had already pressed Stop
         Log.add(w.kind, Pulse.since); let acted = brain.acted, mine = ticket
+        if let s = Connect.State.allCases.first(where: { $0 != .ready && $0 != .slow && Connect.words($0) == w.text }) { busy = false; blocked(s, alone); return }
         if brain.taken { brain.forget() }
         if watch?.isValid == true { return }
         if w.again, !acted, !retried, !brain.retried, !Net.offline {
             retried = true; busy = true; step = "Trying again"; Pulse.beat(); startPulse()
-            let text = tools.request == last ? sent : "[Eve restarted. What the user asked, in order:]\n\(redo)"
+            let text = tools.request == last ? sent : "[eve restarted. What the user asked, in order:]\n\(redo)"
             brain.forget(); busy = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if self.ticket == mine { Log.add("retry"); self.brain.send(text, again: true) } }
             return
         }
         busy = false
         // Part of it may be done, so repeating it is the user's choice.
-        tell(w.text, button: w.again && acted ? .init(name: "Carry on") { self.carryOn() } : nil)
+        tell(w.text, button: w.again ? .init(name: "Try again") { self.carryOn() } : nil)
     }
     private func carryOn() {
         let ask = redo; guard !tools.request.isEmpty, !busy else { return }
         ticket += 1; retried = true; clearNote(); brain.forget(); Log.add("carry on")
-        brain.send("[You were doing this for the user when Eve had to restart, and part of it may be done. Look at the screen first, don't repeat anything already done, and finish the rest:]\n\(ask)")
+        brain.send("[You were doing this for the user when eve had to restart, and part of it may be done. Look at the screen first, don't repeat anything already done, and finish the rest:]\n\(ask)")
     }
     /// Checks once a second, while Eve is working, that something is still happening.
     private func startPulse() {
@@ -262,26 +270,59 @@ final class Model: ObservableObject {
     }
 
     func checkSignIn() {
-        DispatchQueue.global().async {
-            let has = Brain.claude != nil, ok = Brain.signedIn()
-            DispatchQueue.main.async {
-                self.needSignIn = has && !ok
-                let ask = self.held.flatMap { Date().timeIntervalSince($0.at) < 900 ? $0.ask : nil }
-                if !has { self.needAgent() } else if !ok { self.tell(ask == nil ? "Sign in to \(AI.now.name) once." : "Sign in to \(AI.now.name). Then I'll carry on.", stay: true) }
-                else if self.signingIn || ask != nil {
-                    self.held = nil; self.brain.forget(); self.brain.warm()
-                    // Whatever was asked before signing in still gets done.
-                    if let ask { self.clearNote(); self.submit(ask) } else { self.clearNote(); self.say("Signed in") }
-                }
-                self.signingIn = false
+        Connect.rejected = []
+        Connect.settle { st in
+            self.needSignIn = st == .signIn
+            let ask = self.held.flatMap { Date().timeIntervalSince($0.at) < 900 ? $0.ask : nil }
+            if st == .signIn { self.askSignIn(ask) } else if st != .ready { if st != .slow || ask != nil { self.held = nil; self.blocked(st, ask ?? "") } }
+            else if self.signingIn || ask != nil {
+                self.held = nil; self.brain.forget(); self.brain.warm()
+                // Whatever was asked before signing in still gets done.
+                if let ask { self.clearNote(); self.submit(ask) } else { self.clearNote(); self.say("Signed in") }
             }
+            self.signingIn = false
+        }
+    }
+    private func askSignIn(_ ask: String?) { tell(ask == nil ? "Let's connect your \(AI.now.name). You usually only do this once." : "Sign in to \(AI.now.name) and I'll carry on with that.", stay: true) }
+    /// The AI turned a request away. If the user never chose one and the other works, that one does it instead.
+    private func signedOut() {
+        needSignIn = true; let was = AI.now, mine = ticket
+        if Connect.chosen != nil { askSignIn(held?.ask); return }
+        Connect.rejected.insert(was)
+        Connect.settle { st in
+            guard self.ticket == mine else { return }
+            self.needSignIn = st == .signIn
+            guard st == .ready else { st == .signIn ? self.askSignIn(self.held?.ask) : self.blocked(st, self.held?.ask ?? ""); return }
+            self.clearNote(); if let h = self.held { self.held = nil; self.submit(h.ask) }
+        }
+    }
+    private var getClaude: NoteButton { NoteButton(name: "Show me how") { NSWorkspace.shared.open(URL(string: "https://github.com/Adam15331/eve#what-you-need")!) } }
+    /// Eve can't think until the user does something: says what, with one button for it. `ask` is done afterwards if it can be.
+    private func blocked(_ s: Connect.State, _ ask: String) {
+        needSignIn = false; let ai = AI.now, path = ai.program ?? ""
+        switch s {
+        case .missing: needAgent()
+        case .old where ai == .codex:
+            if let a = path.range(of: ".app/") { tell("Your ChatGPT needs a quick update.", stay: true, button: .init(name: "Open ChatGPT") { NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: String(path[..<a.lowerBound]) + ".app"), configuration: .init()) }) } else { tell("Your Codex needs a quick update. Then ask me again.", stay: true) }
+        case .old where path.contains(Connect.desktop): tell("Your Claude needs a quick update.", stay: true, button: .init(name: "Open Claude") { if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop") { NSWorkspace.shared.openApplication(at: u, configuration: .init()) } })
+        case .old: tell(Connect.words(.old), stay: true, button: .init(name: "Update") { self.updateAI(ask) })
+        case .broken: tell(Connect.words(.broken), stay: true, button: ai == .claude ? getClaude : nil)
+        default: tell(Connect.words(s), button: ask.isEmpty ? nil : .init(name: "Try again") { self.submit(ask) })
+        }
+    }
+    private func updateAI(_ ask: String) {
+        tell("Updating Claude. This takes a moment.", stay: true); let mine = ticket
+        Connect.update { ok in
+            guard self.ticket == mine else { return }        // the user has moved on
+            guard ok else { self.tell("The update didn't work. Installing Claude again should fix it.", stay: true, button: self.getClaude); return }
+            self.brain.forget(); self.clearNote(); if ask.isEmpty { self.say("Updated") } else { self.held = (ask, Date()) }; self.checkSignIn()
         }
     }
     /// Eve thinks with Claude Code, so without it there is only what needs no thinking.
-    func needAgent() { tell("Connect an AI first: install Claude Code or the ChatGPT app, then open Eve again.", stay: true, button: NoteButton(name: "Show me how") { NSWorkspace.shared.open(URL(string: "https://claude.com/claude-code")!) }) }
+    func needAgent() { tell("I need Claude or ChatGPT to think with. Either one works.", stay: true, button: getClaude) }
     /// Swaps the AI that does the thinking. It starts a new conversation.
     func use(_ a: AI) {
-        guard a != AI.now else { return }
+        guard a != AI.now else { if Connect.chosen == nil { AI.picked = a }; return }
         guard a.program != nil else { tell(a == .codex ? "Install the ChatGPT app first, then choose it again." : "Install Claude Code first, then choose it again.", stay: true); return }
         AI.picked = a; brain.forget(); needSignIn = false; say("Using \(a.name) now"); checkSignIn(); brain.warm()
     }
@@ -289,11 +330,11 @@ final class Model: ObservableObject {
     func signIn() {
         guard let c = Brain.claude else { return }
         if let p = login, p.isRunning { p.terminationHandler = nil; p.terminate() }
-        signingIn = true; tell("Sign in on the page that opens.", stay: true)
-        let p = Process(); p.executableURL = URL(fileURLWithPath: c); p.arguments = AI.now == .codex ? ["login"] : ["auth", "login"]; p.environment = Brain.env; p.currentDirectoryURL = Brain.home
+        signingIn = true; tell("Sign in on the page that just opened. I never see your password.", stay: true)
+        let p = Process(); p.executableURL = URL(fileURLWithPath: c); p.arguments = AI.now == .codex ? ["login"] : ["auth", "login"]; p.environment = Connect.env(c); p.currentDirectoryURL = Brain.home
         login = p; p.standardInput = Pipe(); p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         p.terminationHandler = { _ in DispatchQueue.main.async { self.checkSignIn() } }
-        do { try p.run(); DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if p.isRunning { p.terminate() } } } catch { signingIn = false; tell("Sign-in didn't start.", stay: true) }
+        do { try p.run(); DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if p.isRunning { p.terminate() } } } catch { signingIn = false; tell("The sign-in page didn't open. Want to try once more?", stay: true) }
     }
     static func stops(_ s: String) -> Bool {
         let w = s.lowercased().filter { $0.isLetter || $0 == " " }.split(separator: " ").joined(separator: " ")
@@ -320,7 +361,7 @@ final class Model: ObservableObject {
         while w.count > 1, let l = w.last, ["please", "me", "for", "now", "jarvis", "eve", "quick", "quickly", "thanks"].contains(l) { w.removeLast() }
         return w
     }
-    static func appToOpen(_ s: String, in known: [String: String]) -> String? {
+    static func appToOpen(_ s: String, in known: [String: String], desk: Bool = false) -> String? {
         var w = core(s)
         guard let p = [["open", "up"], ["start", "up"], ["load", "up"], ["pull", "up"], ["bring", "up"], ["switch", "to"], ["go", "to"], ["go", "on"], ["take", "me", "to"], ["show", "me"], ["open"], ["launch"], ["start"], ["fire", "up"], ["run"], ["get"]].first(where: { w.starts(with: $0) }) else { return nil }; w.removeFirst(p.count)
         if p == ["get"] { guard w.last == "open" || w.last == "up" else { return nil }; w.removeLast() }
@@ -328,7 +369,8 @@ final class Model: ObservableObject {
         if w.first == "up" { w.removeFirst() }
         while let l = w.last, ["please", "me", "for", "now", "right", "jarvis", "eve", "app", "application", "up", "again", "quick", "quickly", "real", "really", "fast", "thanks"].contains(l) { w.removeLast() }
         if ["the", "my"].contains(w.first ?? "") { w.removeFirst() }
-        // "Go to settings" inside a game or a website usually means the page there.
+        // "Go to settings" inside a game or a website usually means the page there. On the desktop it can only be the app.
+        if desk, ["settings", "messages", "photos", "music", "mail", "calendar", "notes", "shortcuts", "contacts", "maps", "reminders"].contains(w.joined()) { return known[w.joined()] }
         if ["go", "take", "show"].contains(p[0]), ["home", "settings", "messages", "photos", "music", "mail", "news", "games", "phone", "calendar", "notes", "shortcuts", "contacts", "maps", "books", "tv", "stocks", "weather", "reminders", "tips", "apps", "store", "calls"].contains(w.joined()) { return nil }
         return w.isEmpty ? nil : known[w.joined()]
     }
@@ -373,7 +415,7 @@ final class Model: ObservableObject {
         return .act("open_place", ["url": u], "Opening the page", "opened the page they meant", open: true)
     }
     private static func simple(_ s: String, in known: [String: String], front: String) -> Quick? {
-        if let a = appToOpen(s, in: known) { return .app(a) }
+        if let a = appToOpen(s, in: known, desk: Places.desk.contains(front)) { return .app(a) }
         if let a = fresh(s, in: known) { return .fresh(a) }
         if let d = Direct.read(s, known: known, front: front) { return d }
         if !known.isEmpty, let p = Places.find(s, front: front, steam: known["steam"] != nil) { return .act("open_place", ["url": p.url], "Opening \(p.name)", "opened \(p.name)", open: true) }
@@ -404,7 +446,7 @@ final class Model: ObservableObject {
             #endif
             if r.ok {
                 Memory.shared.worked(j); self.repeated = (j, Date()); Log.add("memory done", Date().timeIntervalSince(started))
-                self.brain.news = String((self.brain.news + "[A moment ago the user said \"\(asked)\" and Eve did it: \(self.tools.replayed.joined(separator: " "))]\n").suffix(900)); self.say("Done"); return
+                self.brain.news = String((self.brain.news + "[A moment ago the user said \"\(asked)\" and eve did it: \(self.tools.replayed.joined(separator: " "))]\n").suffix(900)); self.say("Done"); return
             }
             Memory.shared.missed(j); Log.add("memory handed over", Date().timeIntervalSince(started))
             self.brain.send(words + (self.tools.replayed.isEmpty ? "" : "\n" + self.partly() + "[Look at the screen now. If the request is already done, just say ok. Otherwise finish it.]"))
@@ -423,7 +465,7 @@ final class Model: ObservableObject {
             #endif
             Log.add("teaching done", Date().timeIntervalSince(started))
             switch r {
-            case .done: self.brain.news = String((self.brain.news + "[A moment ago the user said \"\(asked)\" and Eve did it: \(self.tools.replayed.joined(separator: " "))]\n").suffix(900)); self.say("Done")
+            case .done: self.brain.news = String((self.brain.news + "[A moment ago the user said \"\(asked)\" and eve did it: \(self.tools.replayed.joined(separator: " "))]\n").suffix(900)); self.say("Done")
             case .yours(let i): self.teach.pause(j, at: i, asked)
             case .no: self.tell("OK, I stopped there.")
             case .off: break        // the permission note is up
@@ -460,7 +502,7 @@ final class Model: ObservableObject {
         #if TESTING
         log("fast: \(q)")
         #endif
-        if case .answer(let k) = q { let a = Direct.answer(k); brain.news = String((brain.news + "[A moment ago the user asked \"\(asked)\" and Eve answered \"\(a)\"]\n").suffix(900)); Log.add("fast done", 0); tell(a, answer: true); return }
+        if case .answer(let k) = q { let a = Direct.answer(k); brain.news = String((brain.news + "[A moment ago the user asked \"\(asked)\" and eve answered \"\(a)\"]\n").suffix(900)); Log.add("fast done", 0); tell(a, answer: true); return }
         // "Open Steam", "open Chrome": the second must not cancel the first.
         if fast == 0 || tools.stopped || tools.epoch != fastEpoch || Back.of(tools.epoch) !== tools.back { tools.begin(); fast = 0; fastEpoch = tools.epoch }
         fast += 1; busy = true; startPulse(); let mine = tools.epoch, started = Date(), words = sent
@@ -478,7 +520,7 @@ final class Model: ObservableObject {
                 self.fast -= 1; if self.fast == 0 { self.busy = false }; Log.add(bad ? "fast failed" : "fast done", Date().timeIntervalSince(started))
                 let so = done.joined(separator: ", then ")
                 if bad { self.brain.send(words + (so.isEmpty ? "" : "\n[Already done for that, so don't repeat it: \(so).]")) }
-                else { self.brain.news = String((self.brain.news + "[A moment ago the user said \"\(asked)\" and Eve \(so).]\n").suffix(900)) }
+                else { self.brain.news = String((self.brain.news + "[A moment ago the user said \"\(asked)\" and eve \(so).]\n").suffix(900)) }
             }
             return
         }
@@ -503,7 +545,7 @@ final class Model: ObservableObject {
     }
     private func run(_ q: Quick, _ tool: String, _ args: [String: Any], _ did: String, _ asked: String, _ words: String, _ mine: Int, _ started: Date) {
         // Claude hears about it even if the next request comes before this one has finished.
-        let line = "[A moment ago the user said \"\(asked)\" and Eve \(did).]\n"; brain.news = String((brain.news + line).suffix(900))
+        let line = "[A moment ago the user said \"\(asked)\" and eve \(did).]\n"; brain.news = String((brain.news + line).suffix(900))
         Task { @MainActor in
             // Command-[ means something else in a text box, and leaving the page could lose what was typed.
             let typing = q == .back ? await Task.detached { AX.focused().map { Safety.textual.contains(AX.str($0, kAXRoleAttribute)) } ?? false }.value : false
@@ -513,7 +555,7 @@ final class Model: ObservableObject {
             let why = ((r["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
             if let b = self.tools.back { if self.handsOver(b) { self.brain.news = self.brain.news.replacingOccurrences(of: line, with: ""); return }; if !bad { self.tell(did.prefix(1).uppercased() + did.dropFirst().replacingOccurrences(of: " in the browser", with: "") + " in the background."); return } }
             guard bad, !why.contains("said no"), !why.contains("pressed Stop") else { return }; self.brain.news = self.brain.news.replacingOccurrences(of: line, with: "")
-            if tool != "open_app", tool != "open_url", !["new_document", "volume", "quit_app", "open_place"].contains(tool), !Screen.trusted { return }        // the permission note is up, and repeats this once it is on
+            if tool != "open_app", tool != "open_url", !["new_document", "volume", "quit_app", "open_place", "appearance"].contains(tool), !Screen.trusted { return }        // the permission note is up, and repeats this once it is on
             self.brain.send(words)
         }
     }
@@ -522,7 +564,7 @@ final class Model: ObservableObject {
     private func warmBrain() { if !needSignIn, !locked { brain.warm() } }
     func submit(_ s: String, other: String = "", spoken: Bool = false) {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !locked else { return }
-        if teach.take(t, spoken: spoken) { brain.drop(); text = ""; quiet(); return }
+        setup.stepAside(); if teach.take(t, spoken: spoken) { brain.drop(); text = ""; quiet(); return }
         if Model.clears(t) { brain.drop(); clearNote(); clearMarks(); text = ""; quiet(); return }
         if Memory.wipes(t) { brain.drop(); Memory.shared.wipe(); repeated = nil; text = ""; quiet(); tell("Cleared what I'd learned."); return }
         // Told it was wrong: that job is never repeated that way again.
@@ -551,7 +593,7 @@ final class Model: ObservableObject {
         if single, let j = Memory.shared.recall(t, front: Memory.front) { brain.drop(); again(j, t); return }
         // Kept only if these words were the whole request.
         if single, Memory.fits(t) { learning = t }
-        if needSignIn { brain.drop(); held = (alone, Date()); tell("Sign in to \(AI.now.name). Then I'll carry on.", stay: true); if !signingIn { checkSignIn() }; return }
+        if needSignIn { brain.drop(); held = (alone, Date()); askSignIn(alone); if !signingIn { checkSignIn() }; return }
         if Net.offline { Log.add("offline"); if brain.taken { brain.stop() }; tell(Why.offline.text); return }
         if busy { step = "Got it" }
         guard !brain.taken, tools.back == nil, let a = Model.lead(t) else { if !brain.adopt(t) { brain.send(sent) } else { Log.add("head start used") }; return }
@@ -570,7 +612,6 @@ final class Model: ObservableObject {
     /// An app is opening and the rest of the request hasn't gone to Claude yet.
     private var leading = false
     /// Nothing can be done or shown behind the lock screen.
-    private(set) var earsOff = Date.distantPast
     private(set) var locked = false; private var cutOff = false
     func lock(_ on: Bool) {
         if on, !locked { cutOff = busy && !last.isEmpty; stop(); clearNote(); voice.stop() }
@@ -607,10 +648,10 @@ final class Panel: NSPanel {
         if CommandLine.arguments.contains("--test") { Log.url = FileManager.default.temporaryDirectory.appendingPathComponent("eve-test.log"); Tests.run(); return }
         if let f = ProcessInfo.processInfo.environment["JARVIS_LABELS"] { if f == "apps" { Labels.opens(); return }; Labels.run(f); return }
         #endif
-        // The clap helper: the same program without any windows. See Clap.swift.
-        if CommandLine.arguments.contains("--ears") { Clap.ears() }
-        if CommandLine.arguments.contains("--claps-on") { print(Clap.turn(true) ? "claps on" : "claps failed"); return }
-        if CommandLine.arguments.contains("--claps-off") { Clap.turn(false); print("claps off"); return }
+        // Older versions could leave a small listener behind. It is never started again, and what is left of it is taken away.
+        let old = "local.eve.ears"
+        try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/Library/LaunchAgents/" + old + ".plist")
+        if CommandLine.arguments.contains("--ears") { let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/launchctl"); p.arguments = ["bootout", "gui/\(getuid())/" + old]; try? p.run(); p.waitUntilExit(); return }
         let a = NSApplication.shared, d = AppDelegate(); a.delegate = d; a.setActivationPolicy(.accessory); withExtendedLifetime(d) { a.run() }
     }
     private(set) var pet: PetHost!
@@ -632,7 +673,7 @@ final class Panel: NSPanel {
         m.tools.highlight = { p in DispatchQueue.main.async { self.flash(p); self.pet.look(at: p) } }
         m.tools.ownFrames = { DispatchQueue.main.sync { [self.panel, self.notes.panel].filter { $0!.isVisible }.map { self.flip($0!.frame) } } }
         m.tools.need = { n in DispatchQueue.main.async { self.m.need(n, again: true) } }
-        notes = NotePanel(m); m.taken = { [weak self] in guard let s = self else { return [] }; return (s.panel.isVisible ? [s.panel.frame.insetBy(dx: 85, dy: 0)] : []) + s.overlay.taken }; m.home = { [weak self] in self?.panel.screen }
+        notes = NotePanel(m); m.home = { [weak self] in self?.panel.screen }
         m.changed = { [weak self] in DispatchQueue.main.async { self?.notes.update() } }
         // Leaving the screen for an instant is what really hands the keyboard back to the user's app.
         m.refocus = { [weak self] in guard let p = self?.panel, p.isVisible, p.isKeyWindow else { return }; p.makeFirstResponder(nil); p.typing = false; p.orderOut(nil); p.orderFrontRegardless(); if NSApp.isActive { Model.front(self?.lastApp ?? "") } }
@@ -642,7 +683,7 @@ final class Panel: NSPanel {
             if let s = self, Back.came(a, s.m.tools.back, last: s.lastApp) { return }
             if let s = self, let b = s.m.tools.back, let id = b.app?.bundleIdentifier, s.lastApp == id, a.bundleIdentifier != id { b.left() }
             if let s = self, s.wanted, !s.ducked { s.panel.orderFrontRegardless() }        // a full-screen game may have opened on top
-            if a.bundleIdentifier != "com.apple.systempreferences" { self?.lastApp = a.bundleIdentifier ?? "" } else { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self?.notes.update(move: true) } }
+            if a.bundleIdentifier != "com.apple.systempreferences" { self?.lastApp = a.bundleIdentifier ?? "" }
         }
         lastApp = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0.bundleIdentifier } ?? ""
         m.tools.duck = { d in DispatchQueue.main.sync {
@@ -651,12 +692,14 @@ final class Panel: NSPanel {
         } }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in if self?.wanted == true { self?.place() } }
         for (n, on) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] { DistributedNotificationCenter.default().addObserver(forName: .init(n), object: nil, queue: .main) { [weak self] _ in
-            guard let s = self else { return }; if on, !s.m.locked { s.sleepy() }; s.m.lock(on); if on { s.m.tools.screen.live.stop() } else { if s.wanted { s.m.tools.screen.live.start() }; s.wake() }
+            guard let s = self else { return }; if on, !s.m.locked { s.sleepy() }; s.m.lock(on); if on { s.m.tools.screen.live.stop() } else { if s.wanted { s.m.tools.screen.live.start() } }
         } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.sleepy(); self?.m.tools.screen.live.stop() }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Pulse.beat(); if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() }; self?.wake() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Pulse.beat(); if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
-        Log.add("launch"); menu(); watch(); show(); notes.update()
+        Log.add("launch"); menu(); watch()
+        // After an update Eve starts out of sight, with the microphone off.
+        if !CommandLine.arguments.contains("--quiet") { show() }; notes.update()
         // Old microphone permission is cleared before asking for the new one.
         DispatchQueue.global().async { Permissions.clearOld(); DispatchQueue.main.async { self.ready = true; self.listen() } }
         if let r = UserDefaults.standard.dictionary(forKey: "resume"), let t = r["ask"] as? String, let at = r["at"] as? Date {
@@ -680,6 +723,7 @@ final class Panel: NSPanel {
                 } catch { print("pic failed", error) }
             } } }
         }
+        if let p = env["JARVIS_SETUPPIC"] { SetupTests.show(self, p) }
         if let f = env["JARVIS_NOTES"], let t = try? String(contentsOfFile: f, encoding: .utf8) {
             for (n, x) in t.components(separatedBy: "\n---\n").enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(n) * 1.5) {
                 if x.hasPrefix("?") { self.m.question = String(x.dropFirst()); self.m.changed() } else { self.m.question = nil; self.m.tell(x, button: x.hasPrefix("To click") ? .init(name: "Open Settings") {} : nil) }
@@ -699,7 +743,7 @@ final class Panel: NSPanel {
         }
         // Stands in for the user switching the permission on.
         if let g = env["JARVIS_GRANT"].flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + g) { log("switch turned on"); Screen.practice = true } }
-        if let f = env["JARVIS_FINISH"].flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + f) { log("square pressed"); self.m.voice.finish() } }
+        if let f = env["JARVIS_FINISH"].flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + f) { print("before, visible:", self.panel.isVisible, "microphone:", self.m.voice.on); self.hide(); print("visible:", self.panel.isVisible, "microphone:", self.m.voice.on, "busy:", self.m.busy); fflush(stdout) } }
         if env["JARVIS_CLICKMIC"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             self.m.refocus(); let w = self.panel!
             func tap(_ x: CGFloat) { for k in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { NSApp.postEvent(NSEvent.mouseEvent(with: k, location: .init(x: x, y: w.frame.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: k == .leftMouseDown ? 1 : 0)!, atStart: false) } }
@@ -731,18 +775,17 @@ final class Panel: NSPanel {
         let h = max(64, v.fittingSize.height); if abs(h - panel.frame.height) > 0.5 { var f = panel.frame; f.origin.y += f.height - h; f.size.height = h; panel.setFrame(f, display: true) }
     }
     var wanted = false, lastApp = "", ducked = false
-    /// Listens again after sleep or the lock screen, but only if it was listening before.
-    private var earsBack = false
-    private func sleepy() { if m.listening || m.voice.on || Date().timeIntervalSince(m.earsOff) < 2 { earsBack = true } }
-    private func wake() { if earsBack, !m.locked { earsBack = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.listen() } } }
+    /// After sleep or the lock screen Eve is off. Only opening the app turns it on, never the Mac waking up. If it was in the middle of a job, the bar stays to say that it stopped.
+    private func sleepy() { m.voice.stop(); if wanted, !m.busy { hide() } }
     func show() { wanted = true; pet?.show(true); place(); panel.typing = true; panel.makeKeyAndOrderFront(nil); NotificationCenter.default.post(name: .init("JarvisFocus"), object: nil); m.warm(); listen(); m.tools.screen.live.start() }
     var ready = false
     /// Opening Eve is enough: it listens straight away.
     func listen() {
+        if wanted { m.setup.open(ready) { [weak self] in self?.listen() } }
         #if TESTING
         if ProcessInfo.processInfo.environment["JARVIS_AUTO"] == nil { return }
         #endif
-        if ready, wanted, !m.needSignIn, !m.locked { m.voice.listen() }
+        if ready, wanted, m.setup.mayListen, !m.locked { m.voice.listen() }
     }
     func place() {
         let s = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main ?? NSScreen.screens[0]
@@ -750,7 +793,7 @@ final class Panel: NSPanel {
         panel.setFrameOrigin(.init(x: s.visibleFrame.midX - 220, y: s.visibleFrame.maxY - h - 2))
     }
     func hide() { Phone.shared.off()        // its sign is on the bar
-        wanted = false; Clap.eveListens(false); pet?.show(false); m.tools.screen.live.stop(); earsBack = false; m.stop(); m.voice.stop(); m.clearMarks(); m.dismiss(); panel.orderOut(nil); if NSApp.isActive { Model.front(lastApp) } }
+        wanted = false; pet?.show(false); m.tools.screen.live.stop(); m.stop(); m.voice.stop(); m.clearMarks(); m.setup.close(); m.dismiss(); panel.orderOut(nil); if NSApp.isActive { Model.front(lastApp) } }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows f: Bool) -> Bool { show(); return false }
     func applicationWillTerminate(_ n: Notification) { m.login?.terminate(); m.voice.stop(); m.voice.ears.close(); m.brain.reset() }
     /// Eve's own black pointer glides to where it is about to click, then fades. It never holds up the click.
@@ -762,11 +805,17 @@ final class Panel: NSPanel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { guard self.pointed == now else { return }; NSAnimationContext.runAnimationGroup { $0.duration = 0.3; self.ring.animator().alphaValue = 0 } }
     }
     private var pointed = Date.distantPast
-    func watch() {
+    private var keys: Any?
+    /// macOS passes on keys pressed in other apps only once eve is allowed to click and type, so this starts again then. Without it, Esc wouldn't stop a job until eve was reopened.
+    private func hearKeys() {
+        if let k = keys { NSEvent.removeMonitor(k) }
         let ours: (NSEvent) -> Bool = { $0.cgEvent?.getIntegerValueField(.eventSourceUserData) == ourMark }
-        monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .leftMouseDragged, .scrollWheel, .keyDown]) { e in
+        keys = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .leftMouseDragged, .scrollWheel, .keyDown]) { e in
             if ours(e) { return }; Screen.lastUserInput = Date(); if e.type == .keyDown { self.esc(e) }
-        } as Any)
+        }
+    }
+    func watch() {
+        hearKeys(); m.allowed = { [weak self] in self?.hearKeys() }
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in self.esc(e); return e } as Any)
         // Control-Option-J opens or hides the bar.
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -841,21 +890,22 @@ enum Net {
 /// Why Claude failed, in words the user can act on.
 struct Why {
     let kind: StaticString, text: String, again: Bool
-    static var slow: Why { Why(kind: "no response", text: "\(AI.now.name) stopped answering. Try again.", again: true) }
-    static var offline: Why { Why(kind: "offline", text: "I can't reach \(AI.now.name). Check your internet.", again: false) }
+    static var slow: Why { Why(kind: "no response", text: "\(AI.now.name) has gone quiet, so I stopped. Want me to try again?", again: true) }
+    static var offline: Why { Why(kind: "offline", text: "I can't reach \(AI.now.name) right now. Is your internet on?", again: false) }
     static func of(_ s: String) -> Why {
         let l = s.lowercased(); func has(_ w: String...) -> Bool { w.contains { l.contains($0) } }
         if has("isn't installed") { return .init(kind: "not installed", text: s, again: false) }
+        if let w = Connect.why(s) { return w }
         if Net.offline { return offline }
-        if has("too long", "context window") { return .init(kind: "too long", text: "That got too long. Ask again.", again: true) }
+        if has("too long", "context window") { return .init(kind: "too long", text: "That chat got a bit long. Want me to try again?", again: true) }
         if has("credit balance") { return .init(kind: "no credit", text: "Your \(AI.now.name) account is out of credit.", again: false) }
         if has("usage limit", "hit your", "limit reached", "rate limit", "rate_limit", "resets") {
             let r = l.range(of: "resets [^\n|()·]{1,30}", options: .regularExpression).map { String(s[$0]).trimmingCharacters(in: .whitespaces) }
             return .init(kind: "limit", text: "\(AI.now.name) limit reached. " + (r.map { "It \($0.prefix(1).lowercased() + $0.dropFirst())." } ?? "Try again later."), again: false)
         }
         if has("unable to connect", "connection error", "enotfound", "econnre", "fetch failed", "network") { return .init(kind: "no connection", text: offline.text, again: true) }
-        if has("overloaded", "server error", "timed out", "timeout") || l.range(of: "api error: 5\\d\\d", options: .regularExpression) != nil { return .init(kind: "claude busy", text: "\(AI.now.name) is busy. Try again in a minute.", again: true) }
-        if has("stopped unexpectedly") { return .init(kind: "claude died", text: "\(AI.now.name) stopped partway. Try again.", again: true) }
-        return .init(kind: "claude error", text: has("error", "{", "api") ? "\(AI.now.name) had a problem. Try again." : s, again: true)
+        if has("overloaded", "server error", "timed out", "timeout") || l.range(of: "api error: 5\\d\\d", options: .regularExpression) != nil { return .init(kind: "claude busy", text: "\(AI.now.name) is busy right now. Want me to try again?", again: true) }
+        if has("stopped unexpectedly") { return .init(kind: "claude died", text: "Something went wrong with \(AI.now.name), so I stopped. Want me to try again?", again: true) }
+        return .init(kind: "claude error", text: has("error", "{", "api") ? "Something went wrong with \(AI.now.name), so I stopped. Want me to try again?" : s, again: true)
     }
 }

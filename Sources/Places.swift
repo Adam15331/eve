@@ -38,10 +38,44 @@ enum Places {
     private static let shared = table([
         (pane("com.apple.Sound-Settings.extension"), "sound settings", ["sound settings", "audio settings"]), (pane("com.apple.Notifications-Settings.extension"), "notification settings", ["notification settings", "notifications settings"]), (pane("com.apple.Keyboard-Settings.extension"), "keyboard settings", ["keyboard settings"]), (pane("com.apple.Mouse-Settings.extension"), "mouse settings", ["mouse settings"]), (pane("com.apple.Network-Settings.extension"), "network settings", ["network settings", "internet settings"]),
         (pane("com.apple.Appearance-Settings.extension"), "appearance settings", ["appearance settings"]), (pane("com.apple.Accessibility-Settings.extension"), "accessibility settings", ["accessibility settings"]), (pane("com.apple.settings.PrivacySecurity.extension"), "privacy settings", ["privacy settings", "privacy and security settings", "security settings"])])
-    private static let folders = table([("Downloads", "Downloads", ["downloads", "downloads folder", "download folder"]), ("Documents", "Documents", ["documents", "documents folder"]), ("Desktop", "Desktop folder", ["desktop folder"]), ("Pictures", "Pictures", ["pictures folder"]), ("Movies", "Movies", ["movies folder"]), ("Music", "Music folder", ["music folder"])])
+    /// Places inside the home folder, unless they start with a slash.
+    private static let folders = table([("Downloads", "Downloads", ["downloads", "downloads folder", "download folder"]), ("Documents", "Documents", ["documents", "documents folder"]), ("Desktop", "Desktop folder", ["desktop", "desktop folder"]), ("Pictures", "Pictures", ["pictures", "pictures folder"]), ("Movies", "Movies", ["movies", "movies folder", "videos folder"]), ("Music", "Music folder", ["music folder"]),
+        ("/Applications", "Applications", ["applications folder"]), (".", "home folder", ["home folder"]), ("Library/Mobile Documents/com~apple~CloudDocs", "iCloud Drive", ["icloud drive", "icloud drive folder"]), ("shots", "screenshots", ["screenshots", "screenshots folder", "screenshot folder"]), (".Trash", "Trash", ["trash", "trash can", "trash folder", "bin", "recycle bin"])])
+    /// Nothing is in front that the words could belong to.
+    static let desk: Set<String> = ["", "com.apple.finder", "com.apple.systempreferences", "local.eve.app"]
+    private static let machine: Set<String> = ["mac", "system", "computer", "laptop", "macbook", "finder"]
+    /// Each of these has a Trash of its own.
+    private static let bins: Set<String> = ["com.apple.mail", "com.apple.Notes", "com.apple.Photos", "com.microsoft.Outlook", "com.readdle.SparkDesktop", "com.apple.VoiceMemos", "notion.id"]
+    /// Where the Mac puts screenshots: the desktop, unless the user chose another folder.
+    private static var shots: String {
+        let p = ((UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location") ?? "") as NSString).expandingTildeInPath; var d: ObjCBool = false
+        return p.hasPrefix("/") && FileManager.default.fileExists(atPath: p, isDirectory: &d) && d.boolValue ? p : "Desktop"
+    }
+    /// One of the Mac's own folders. Going to it is harmless, so only words that really mean something else in the app in front are left alone.
+    private static func folder(_ w: [String], verb: String, front: String) -> Place? {
+        guard let f = folders[gist(w.filter { !machine.contains($0) })] else { return nil }; let said = Set(w)
+        let sure = said.contains("folder") || !said.isDisjoint(with: machine), home = desk.contains(front), mine = said.contains("my")
+        if !sure {
+            // "The downloads page" is the browser's list, or the app's.
+            if !said.isDisjoint(with: ["page", "tab", "section", "screen", "app", "website", "site"]) { return nil }
+            switch f.url {
+            case "Downloads": if front == "com.valvesoftware.steam" { return steam["downloads steam"] }
+            case "Desktop": guard verb == "open" else { return nil }        // "show me the desktop" may mean moving the windows away
+            case ".Trash": guard home || !(Safety.isBrowser(front) || bins.contains(front)) else { return nil }
+            case "Pictures", "shots": guard home || front != "com.apple.Photos" && (mine || verb == "open") else { return nil }
+            case "Movies": guard home || mine else { return nil }
+            case "Documents": guard home || mine || verb == "open" else { return nil }
+            default: break
+            }
+        }
+        let p = f.url == "shots" ? shots : f.url, u = p.hasPrefix("/") ? URL(fileURLWithPath: p, isDirectory: true) : p == "." ? FileManager.default.homeDirectoryForCurrentUser : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(p, isDirectory: true)
+        return (u.absoluteString, f.name)
+    }
+    /// Websites and Apple's own apps hardly ever have settings for these, so the Mac's are meant.
+    private static let gear: Set<String> = Set(["sound settings", "audio settings", "keyboard settings", "mouse settings", "network settings", "internet settings"].map { gist($0.split(separator: " ").map(String.init)) })
 
     static func find(_ s: String, front: String, steam hasSteam: Bool = true) -> Place? {
-        var w = Model.core(s); guard w.count > 1, w.count < 10, verbs.contains(w.removeFirst()) else { return nil }
+        var w = Model.core(s); guard w.count > 1, w.count < 10 else { return nil }; let verb = w.removeFirst(); guard verbs.contains(verb) else { return nil }
         let g = gist(w); guard !g.isEmpty else { return nil }
         if let p = web[g] {
             // In the Roblox app itself, the page there is meant.
@@ -51,11 +85,9 @@ enum Places {
         if let p = mac[g] { return p }
         let said = Set(w), own = !said.isDisjoint(with: ["mac", "system", "computer", "laptop", "macbook"]), g2 = own ? gist(w.filter { !["mac", "system", "computer", "laptop", "macbook"].contains($0) }) : g
         if own, let p = mac[g2] ?? shared[g2] { return p }
-        let desk = ["", "com.apple.finder", "com.apple.systempreferences", "local.eve.app"].contains(front)
-        if desk, let p = shared[g] { return p }
-        // "Open downloads" in a browser or Steam means the list there.
-        if let f = folders[g], g.contains("folder") || desk { return (FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(f.url).absoluteString, f.name) }
-        return nil
+        let plain = Safety.isBrowser(front) || front.hasPrefix("com.apple.") && !["com.apple.FaceTime", "com.apple.logic10", "com.apple.garageband10"].contains(front)
+        if desk.contains(front) || plain && gear.contains(g), let p = shared[g] { return p }
+        return folder(w, verb: verb, front: front)
     }
     static var all: [String] { [web, steam, mac, shared].flatMap { $0.values.map(\.url) } }
 }

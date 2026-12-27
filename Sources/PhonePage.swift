@@ -10,17 +10,17 @@ enum PhonePage {
         ("X-Frame-Options", "DENY"), ("X-Content-Type-Options", "nosniff"), ("Cache-Control", "no-store"), ("Referrer-Policy", "same-origin"),
         ("Cross-Origin-Opener-Policy", "same-origin"), ("Cross-Origin-Resource-Policy", "same-origin"), ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), clipboard-read=()"),
     ]
-    static let html = Data(("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"><meta name=\"color-scheme\" content=\"dark\"><meta name=\"theme-color\" content=\"#0b0c10\"><meta name=\"robots\" content=\"noindex\"><title>Eve</title><style>" + style + "</style></head><body>" + body + "<script>" + script + "</script></body></html>").utf8)
+    static let html = Data(("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\"><meta name=\"color-scheme\" content=\"dark\"><meta name=\"theme-color\" content=\"#0b0c10\"><meta name=\"robots\" content=\"noindex\"><title>eve</title><style>" + style + "</style></head><body>" + body + "<script>" + script + "</script></body></html>").utf8)
 
     static let body = """
-    <section id="door"><h1 id="title">Eve</h1><p id="number" hidden></p><p id="hello" role="status">Connecting</p></section>
+    <section id="door"><h1 id="title">eve</h1><p id="number" hidden></p><p id="hello" role="status">Connecting</p></section>
     <main id="room" hidden>
     <figure><img id="screen" alt="Your Mac's screen" hidden><p id="blank">Waiting for the picture</p></figure>
     <div id="side">
     <p id="step" role="status"></p>
     <section id="card" hidden><p id="question"></p><div class="pair"><button id="no" type="button">No</button><button id="yes" type="button">Yes</button></div></section>
     <p id="note" hidden></p>
-    <form id="form" autocomplete="off"><input id="words" type="text" maxlength="1000" placeholder="Tell Eve what to do" aria-label="Tell Eve what to do" enterkeyhint="send" autocapitalize="sentences"><button id="send" type="submit">Send</button></form>
+    <form id="form" autocomplete="off"><input id="words" type="text" maxlength="1000" placeholder="Tell eve what to do" aria-label="Tell eve what to do" enterkeyhint="send" autocapitalize="sentences"><button id="send" type="submit">Send</button></form>
     <button id="stop" type="button">Stop</button>
     </div></main>
     """
@@ -72,7 +72,7 @@ enum PhonePage {
       const end = why => {
         over = true; open = false; $('room').hidden = true; $('door').hidden = false; $('number').hidden = true;
         $('screen').removeAttribute('src'); if (picture) { URL.revokeObjectURL(picture); picture = ''; }
-        $('title').textContent = 'Eve'; $('hello').textContent = why;
+        $('title').textContent = 'eve'; $('hello').textContent = why;
       };
       const call = async (path, what) => {
         const c = new AbortController(), t = setTimeout(() => c.abort(), path === '/state' || path === '/screen' ? 4000 : 9000);
@@ -83,12 +83,12 @@ enum PhonePage {
           return { status: r.status, o: r.status === 204 ? {} : await r.json() };
         } finally { clearTimeout(t); }
       };
-      const off = 'Phone control is off. Turn it on again from Eve on your Mac.';
+      const off = 'Phone control is off. Turn it on again from eve on your Mac.';
 
       // An old picture or question must not look live. It comes back by itself after a short gap in the Wi-Fi.
       const lost = yes => {
         if (over || yes === $('room').hidden) return;
-        $('room').hidden = yes; $('door').hidden = !yes; $('number').hidden = true; $('title').textContent = "Can't reach your Mac"; $('hello').textContent = 'Phone control may be off. If it is, turn it on again from Eve.';
+        $('room').hidden = yes; $('door').hidden = !yes; $('number').hidden = true; $('title').textContent = "Can't reach your Mac"; $('hello').textContent = 'Phone control may be off. If it is, turn it on again from eve.';
         if (yes) { shown = ''; $('card').hidden = true; seen = 0; $('screen').hidden = true; $('blank').hidden = false; }
       };
       const state = async () => {
@@ -159,10 +159,10 @@ enum PhonePage {
         try {
           if (!code) {
             const r = await call('/state');
-            return r.status === 200 ? enter() : end('To use this page, scan the code Eve shows on your Mac.');
+            return r.status === 200 ? enter() : end('To use this page, scan the code eve shows on your Mac.');
           }
           const r = await call('/pair', { code });
-          if (r.status !== 200) return end("That code didn't work. Get a new one from Eve on your Mac.");
+          if (r.status !== 200) return end("That code didn't work. Get a new one from eve on your Mac.");
           $('title').textContent = 'Check the number'; $('number').textContent = r.o.number; $('number').hidden = false; $('hello').textContent = 'If your Mac shows the same number, click Yes there.';
           let bad = 0;
           while (!over) {

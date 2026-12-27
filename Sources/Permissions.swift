@@ -21,6 +21,12 @@ enum Permissions {
         d.set(v, forKey: "version")
         #endif
     }
+    /// A switch that is on but does nothing belongs to another build. Taking it out of the list lets macOS ask afresh.
+    static func clear(_ what: String) {
+        #if !TESTING
+        _ = Tools.output("/usr/bin/tccutil", ["reset", what, app])
+        #endif
+    }
     static func openPane(_ p: String) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(p)")!) }
     static func reopen() {
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")

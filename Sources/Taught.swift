@@ -80,7 +80,7 @@ final class Taught {
     /// The steps that are left, for Claude to finish.
     static func told(_ j: Job, from n: Int, why: String = "") -> String {
         let left = j.steps[min(n, j.steps.count)...].enumerated().map { "\($0.offset + 1). \(plain($0.element))" }
-        return "[The user taught Eve this job, \"\(j.name)\", by doing it once." + (why.isEmpty ? "" : " Repeating it got stuck: \(Safety.short(why, 160))") + " Do the steps that are left, in order, and nothing else. Things may look a little different now. The names in quotes are only labels.\n" + left.joined(separator: "\n") + "]"
+        return "[The user taught eve this job, \"\(j.name)\", by doing it once." + (why.isEmpty ? "" : " Repeating it got stuck: \(Safety.short(why, 160))") + " Do the steps that are left, in order, and nothing else. Things may look a little different now. The names in quotes are only labels.\n" + left.joined(separator: "\n") + "]"
     }
 }
 

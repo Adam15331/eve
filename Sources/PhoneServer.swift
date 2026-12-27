@@ -326,7 +326,7 @@ enum PhoneKey {
             try? f.removeItem(at: dir)
             guard (try? f.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])) != nil else { return nil }
             var name = ProcessInfo.processInfo.hostName; if name.range(of: #"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$"#, options: .regularExpression) == nil || name.count > 200 { name = "localhost" }
-            guard openssl(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "365", "-subj", "/CN=Eve on your Mac", "-keyout", "key.pem", "-out", "cert.pem", "-addext", "subjectAltName=IP:\(address),DNS:\(name)", "-addext", "extendedKeyUsage=serverAuth", "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "keyUsage=critical,digitalSignature,keyEncipherment"], in: dir) != nil,
+            guard openssl(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "365", "-subj", "/CN=eve on your Mac", "-keyout", "key.pem", "-out", "cert.pem", "-addext", "subjectAltName=IP:\(address),DNS:\(name)", "-addext", "extendedKeyUsage=serverAuth", "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "keyUsage=critical,digitalSignature,keyEncipherment"], in: dir) != nil,
                   f.createFile(atPath: mark.path, contents: Data("\(address) \(Int(Date().timeIntervalSince1970))".utf8)) else { return nil }
             for u in [key, cert, mark] { try? f.setAttributes([.posixPermissions: 0o600], ofItemAtPath: u.path) }
             guard [key, cert, mark].allSatisfy(safe) else { return nil }

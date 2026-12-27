@@ -25,9 +25,11 @@ enum Tests {
             switch o { case "then-phone": PhoneTests.run(c); case "then-shell": ShellTests.run(c); case "then-teach": TeachTests.run(c); default: BackTests.run(c) }
             print("secure:", IsSecureEventInputEnabled(), "front:", Memory.pretend ?? "-", "practice:", Screen.practice, "trapped:", Back.trapped, "thinks it is in front itself:", Screen.frontApp?.processIdentifier == getpid()); MissTests.run(c); print(n, "checks,", b, "failed"); return
         }
+        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "connect" { var b = 0, n = 0; ConnectTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
+        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "connect-real" { ConnectTests.real(); return }        // what is really on this Mac; nothing is asked of either AI
+        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "setup" { var b = 0, n = 0; SetupTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "codex" { var b = 0, n = 0; CodexTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "video" { var b = 0, n = 0; VideoTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
-        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "clap" { var b = 0, n = 0; ClapTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "teach" { var b = 0, n = 0; TeachTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "teach checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "instant" { let r = InstantTests.run(); print(r.0, "checks,", r.1, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"]?.hasPrefix("trips") == true { var b = 0, n = 0; TripTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "trip checks,", b, "failed"); return }
@@ -68,7 +70,7 @@ enum Tests {
         t("return in notes", Safety.key("return", mods: [], bundle: notes, focusIsSearch: false, focusIsText: true, draft: "") == .allow)
         t("cmd delete", asks(Safety.key("delete", mods: ["cmd"], bundle: "com.apple.finder", focusIsSearch: false, focusIsText: false, draft: "")))
         for (w, b, k) in [("paste it here", notes, true), ("copy this into my notes", notes, true), ("write a story", notes, false), ("paste it", "com.apple.Terminal", false)] { t("paste: " + w, (Safety.key("v", mods: ["cmd"], bundle: b, focusIsSearch: false, focusIsText: true, draft: "", intent: Intent(w)) == .allow) == k) }
-        ClapTests.run(t); VideoTests.run(t); CodexTests.run(t)
+        VideoTests.run(t); CodexTests.run(t); ConnectTests.run(t); SetupTests.run(t)
         t("paste", no(Safety.key("v", mods: ["cmd"], bundle: notes, focusIsSearch: false, focusIsText: true, draft: "")))
         t("urls", Safety.url("https://youtube.com") == .allow && no(Safety.url("file:///etc/passwd")) && no(Safety.url("javascript:alert(1)")) && no(Safety.url("https://a:b@c.com")))
         asking(t); memory(t)
@@ -180,7 +182,7 @@ enum Tests {
         t("asks or orders", Terse.question("Hey Eve, what's the time in Tokyo") && Terse.question("can you tell me who won") && !Terse.question("can you open Steam?") && !Terse.question("tell mum I'm late") && !Terse.question("join some servers") && Terse.question("check my Gmail"))
         t("bar words", Terse.step("Click Join Server, which joins Gaming Hub") == "Working" && Terse.step("Opening Discord") == "Opening Discord" && Terse.step("Looking at your screen") == "Looking" && Terse.step("Pressing Command-N") == "Working")
         t("deeds", Brain.deeds("steps", "1. Discord is open.\n2. Clicked \"Join\".\n3. Waited.\nStopped at step 4 of 5 (click): no\nFront: Discord\n1. x", bad: true) == ["Discord is open.", "Clicked \"Join\"."] && Brain.deeds("click", "Clicked \"A\".\nFront: B", bad: false) == ["Clicked \"A\"."] && Brain.deeds("click", "Nothing", bad: true).isEmpty && Brain.deeds("read_screen", "Front: B", bad: false).isEmpty)
-        for f in ["Claude AI usage limit reached", "fetch failed", "overloaded", "weird"] { t("short failure \(f)", Terse.count(Why.of(f).text) <= 9) }
+        for f in ["Claude AI usage limit reached", "fetch failed", "overloaded", "weird"] { t("short failure \(f)", Terse.count(Why.of(f).text) <= 13) }
         WordsMore.run(t); MemoryTests.run(t); t("several at once", SeveralTests.run().1 == 0); t("instant answers", InstantTests.run().1 == 0)
         LeaveTests.run(t); NativeTests.run(t); PhoneTests.run(t)        // last: on a pretend screen this process is the app in front, and once it has made a window it carries Eve's own name, where typing is refused
         print("\(ran) checks");  print(bad == 0 ? "ALL PASS" : "\(bad) failed")

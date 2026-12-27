@@ -516,7 +516,7 @@ enum Safety {
     /// `alert` is the text of a dialog in front: nil when there is none, "" when there is one that can't be read.
     private static let intoBasket = rx(#"^add to (?:my |your |the )?(?:basket|cart|bag|trolley)$"#)
     static func click(bundle: String, label: String, described: String, role: String = "", count: Int = 1, right: Bool = false, alert: String? = nil, intent: Intent = .none) -> Verdict {
-        if offLimits.contains(bundle) { return .refuse("Eve isn't allowed to click in this app. The user has to do this part.") }
+        if offLimits.contains(bundle) { return .refuse("eve isn't allowed to click in this app. The user has to do this part.") }
         if Shell.hands(label, bundle, alert: alert ?? "") || label.isEmpty && Shell.hands(described, bundle) { return .refuse(Shell.yours) }
         // A message to an AI goes to no other person.
         if Shell.ais.contains(bundle), rx(#"^send(?: (?:message|prompt))?$"#).hits(label), (alert ?? "").isEmpty { return intent.refused.contains(.send) ? .refuse(toldNot) : .allow }
@@ -587,7 +587,7 @@ enum Safety {
 
     static func typing(_ text: String, bundle: String, secure: Bool, role: String = "AXTextField", intent: Intent = .none) -> Verdict {
         if secure { return .refuse("That is a password field. The user must type it. Ask them to sign in and say when they are done.") }
-        if offLimits.contains(bundle) { return .refuse("Eve isn't allowed to type in this app. The user has to do this part.") }
+        if offLimits.contains(bundle) { return .refuse("eve isn't allowed to type in this app. The user has to do this part.") }
         if text.lowercased().replacingOccurrences(of: " ", with: "").contains("javascript:") { return .refuse("That kind of address isn't allowed.") }
         if hasCardNumber(text) { return .refuse("That looks like a card number. The user must type payment details.") }
         if text.contains(where: \.isNewline) { return .refuse("Type one line at a time, without line breaks, then use press_key return.") }
@@ -605,7 +605,7 @@ enum Safety {
     private static let till = rx(#"\b(?:card|cvv|amount|offer|bid|price|pay|coupon|tip)\b"#)
     /// `focus` is the name of whatever Return or Space would press: a dialog's main button, or the control with the keyboard. For a text box it is the box's own name.
     static func key(_ key: String, mods: Set<String>, bundle: String, focusIsSearch: Bool, focusIsText: Bool, draft: String, role: String = "", dialog: Bool = false, alert: String? = nil, focus: String = "", intent: Intent = .none) -> Verdict {
-        if offLimits.contains(bundle) { return .refuse("Eve isn't allowed to press keys in this app.") }
+        if offLimits.contains(bundle) { return .refuse("eve isn't allowed to press keys in this app.") }
         if mods.contains("cmd"), key == "v", !pastes.hits(intent.words) || Shell.covers(bundle) { return .refuse("Pasting is off, because the clipboard may hold something private. Use type_text.") }
         // "Message #job-search" is a chat, not a search box.
         let focusIsSearch = focusIsSearch && !(messaging.contains(bundle) && rx(#"^\s*(?:message|reply)\b"#).hits(focus))
@@ -674,7 +674,7 @@ enum Safety {
         let ext = url.pathExtension.lowercased()
         if privatePath(url.path) {
             // Keys and the Mac's own hidden places stay shut. A document that only has such a name is the user's to open.
-            let u = url.path.lowercased(); guard !u.split(separator: "/").contains(where: { $0.hasPrefix(".") }), !u.contains("/library/"), openable.contains(ext) else { return .refuse("That holds keys or the Mac's own settings, so Eve won't open it.") }
+            let u = url.path.lowercased(); guard !u.split(separator: "/").contains(where: { $0.hasPrefix(".") }), !u.contains("/library/"), openable.contains(ext) else { return .refuse("That holds keys or the Mac's own settings, so eve won't open it.") }
             return .ask("Open “\(short(url.lastPathComponent, 40))”? It looks private.")
         }
         if isDirectory && ext.isEmpty { return .allow }

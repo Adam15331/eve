@@ -108,7 +108,7 @@ final class Voice {
         #endif
         AVCaptureDevice.requestAccess(for: .audio) { ok in DispatchQueue.main.async {
             guard self.session == s else { return }
-            guard ok else { self.stop(); self.problem("Turn on Eve under Microphone in System Settings."); return }
+            guard ok else { self.stop(); self.problem("To hear you, I need the microphone switched on."); return }
             Task { @MainActor in await self.open(s, file: nil) }
         } }
     }
@@ -122,6 +122,7 @@ final class Voice {
     }
 
     @MainActor private func open(_ s: Int, file: String?) async {
+        guard session == s else { return }        // closed in the same instant: the microphone stays off
         do {
             // The microphone goes first. Getting the recogniser ready can take over a second, and what is said meanwhile waits for it.
             guard var fmt = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true) else { throw Fail("Voice isn't available on this Mac. You can type instead.") }

@@ -90,6 +90,7 @@ final class Brain {
     init(_ t: Tools) { tools = t }
 
     static var claude: String? { AI.now.program }
+    private var heard = false        // it has said anything at all since it was started
     private var codex: Codex?        // set while ChatGPT does the thinking
     static var home: URL {
         let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Eve")
@@ -104,18 +105,9 @@ final class Brain {
         #endif
         return o
     }
-    static func signedIn() -> Bool {
-        guard let c = claude else { return false }
-        let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: c); p.arguments = AI.now == .codex ? ["login", "status"] : ["auth", "status"]; p.environment = env; p.currentDirectoryURL = home
-        p.standardOutput = o; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return false }
-        let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
-        if AI.now == .codex { return p.terminationStatus == 0 }
-        return ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any])?["loggedIn"] as? Bool ?? false
-    }
 
     static let prompt = """
-    You are Eve. You control this user's Mac for them. They type or speak in a small bar at the top of the screen, and they don't want to read. You have only the tools you are given: no shell and no file contents.
+    You are eve, always written in lowercase. You control this user's Mac for them. They type or speak in a small bar at the top of the screen, and they don't want to read. You have only the tools you are given: no shell and no file contents.
 
     Working
     - Speed matters most: every reply you make costs a second. Start with a tool call, never with words or a plan.
@@ -171,22 +163,26 @@ final class Brain {
         guard let c = Brain.claude else { throw Fail("\(AI.now.name) isn't installed on this Mac.") }
         generation += 1; let g = generation
         let p = Process(), i = Pipe(), o = Pipe()
-        p.executableURL = URL(fileURLWithPath: c); p.environment = Brain.env; p.currentDirectoryURL = Brain.home
+        p.executableURL = URL(fileURLWithPath: c); p.environment = Connect.env(c); p.currentDirectoryURL = Brain.home
         p.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", ProcessInfo.processInfo.environment["JARVIS_MODEL"] ?? "sonnet", "--effort", "low", "--fallback-model", "haiku",
                        "--system-prompt", Brain.prompt, "--tools", "", "--allowedTools", "mcp__jarvis", "--permission-prompts", "none", "--strict-mcp-config",
                        "--mcp-config", #"{"mcpServers":{"jarvis":{"type":"sdk","name":"jarvis"}}}"#, "--setting-sources", "", "--no-session-persistence"]
         let other = AI.now == .codex; if other { p.arguments = Codex.arguments }
-        p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice
+        p.standardInput = i; p.standardOutput = o; let e = Pipe(), tail = Tail(e.fileHandleForReading); p.standardError = e; heard = false
         o.fileHandleForReading.readabilityHandler = { [weak self] h in
             let d = h.availableData
             if d.isEmpty { h.readabilityHandler = nil }
             DispatchQueue.main.async { if self?.generation == g { self?.receive(d) } }
         }
-        p.terminationHandler = { [weak self] _ in DispatchQueue.main.async {
+        p.terminationHandler = { [weak self] _ in let fault = Connect.fault(tail.take()); DispatchQueue.main.async {
             guard let s = self, s.generation == g else { return }
             s.proc = nil; s.input = nil
             if s.closing { s.release(); return }
-            if s.busy { s.lost("\(AI.now.name) stopped unexpectedly.") }
+            // It never got going: too old for what it was asked, not signed in, or broken.
+            if !s.heard, fault == .old { Log.add("ai too old to start"); Connect.refuse(c); if !Connect.passes { s.retried = false } }        // another copy may do
+            guard s.busy else { return }
+            if !s.heard, fault == .signedOut { s.reset(); s.emit(.signIn); return }
+            s.lost(s.heard ? "\(AI.now.name) stopped unexpectedly." : Connect.words(fault == .old ? .old : .broken))
         } }
         try p.run(); proc = p; input = i.fileHandleForWriting; buffer = Data(); size = 0; pending = 0; sign = Date(); fcntl(input!.fileDescriptor, F_SETNOSIGPIPE, 1)
         if other { let c = Codex { [weak self] in if self?.generation == g { self?.put($0) } }; codex = c; c.begin(); return }
@@ -204,6 +200,7 @@ final class Brain {
     /// Gets Claude ready before the first request, so it can start straight away.
     func warm() {
         guard proc == nil else { return }
+        guard Connect.passes else { if !Connect.checkedLately { Connect.settle { [weak self] in if $0 == .ready, Connect.passes, self?.proc == nil, self?.busy == false { self?.warm() } } }; return }
         try? start(); if !busy { rest() }
     }
     /// Frees memory when Eve isn't being used.
@@ -246,7 +243,18 @@ final class Brain {
     static func now(_ d: Date = Date()) -> String { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEEE yyyy-MM-dd HH:mm"; let now = f.string(from: d); f.dateFormat = "EEE yyyy-MM-dd"
         // The days are spelled out: Claude miscounts them.
         return now + ". Next: " + (1...7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: d).map(f.string) }.joined(separator: ", ") }
+    /// Finds an AI that works before the first request, then goes on with it.
+    private func connect(_ text: String) {
+        tools.begin(); handed = false; Pulse.beat(); busy = true; let g = generation
+        Connect.settle { [weak self] st in
+            guard let s = self, s.generation == g, s.busy else { return }
+            if s.tools.stopped { s.busy = false; s.current = nil; if s.queued == nil { s.rest() }; s.next(); return }
+            if st == .ready, Connect.passes { s.deliver(text); return }
+            s.current = nil; s.busy = false; s.emit(st == .signIn ? .signIn : .failed(Connect.words(st)))
+        }
+    }
     private func deliver(_ text: String) {
+        if proc == nil, !Connect.passes { connect(text); return }
         do { if proc == nil { try start() } } catch { current = nil; busy = false; emit(.failed(error.localizedDescription)); return }
         tools.begin(); chain = nil; newest = ""; lastText = ""; replies = [:]; failed = []; Pulse.beat(); sign = Date(); busy = true; guardIt()
         let front = Screen.frontApp?.localizedName ?? "none", mine = tools.epoch, g = generation, code = Int.random(in: 100_000...999_999)
@@ -270,7 +278,7 @@ final class Brain {
         watch?.invalidate()
         watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
             guard let s = self, s.busy else { t.invalidate(); return }
-            if s.pending == 0, Date().timeIntervalSince(s.sign) > 20 { s.lost("\(AI.now.name) isn't answering. Check your internet.") }
+            if s.pending == 0, Date().timeIntervalSince(s.sign) > 20 { s.lost(Why.offline.text) }
         }
     }
     /// Claude died or got stuck. The request goes to a new one, once, instead of being lost.
@@ -280,7 +288,7 @@ final class Brain {
         if stopped || queued != nil { busy = false; next(); return }
         guard let c = current, !retried, !waiting else { current = nil; busy = false; emit(.failed(why)); return }
         retried = true; before = before || did
-        deliver((did ? "[You were partway through this request when Eve restarted. Look at the screen first and do only what is still left. If you can't tell whether something was already sent or deleted, don't do it again; say so.]\n" : "") + c)
+        deliver((did ? "[You were partway through this request when eve restarted. Look at the screen first and do only what is still left. If you can't tell whether something was already sent or deleted, don't do it again; say so.]\n" : "") + c)
     }
 
     func stop(keepQueue: Bool = false) {
@@ -312,7 +320,7 @@ final class Brain {
     }
 
     private func receive(_ d: Data) {
-        buffer.append(d); sign = Date()
+        buffer.append(d); sign = Date(); if !d.isEmpty { heard = true }
         while let nl = buffer.firstIndex(of: 10) {
             let line = buffer[buffer.startIndex..<nl]; buffer = Data(buffer[(nl + 1)...])
             if let o = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { if let c = codex { for x in c.hear(o) { handle(x) } } else { handle(o) } }
@@ -369,8 +377,8 @@ final class Brain {
             if was || dropped { rest(); return }
             if bad {
                 if r.lowercased().contains("login") || r.lowercased().contains("authenticat") { reset(); emit(.signIn); return }
-                else if r.lowercased().contains("connect") || r.lowercased().contains("network") { emit(.failed("I can't reach \(AI.now.name). Check your internet.")) }
-                else { emit(.failed(r.isEmpty ? "That didn't work. Try again." : Safety.short(r, 200))) }
+                else if r.lowercased().contains("connect") || r.lowercased().contains("network") { emit(.failed(Why.offline.text)) }
+                else { emit(.failed(r.isEmpty ? "That didn't work. Want me to try again?" : Safety.short(r, 200))) }
             } else { emit(.final(r.isEmpty ? (lastText.isEmpty ? "ok" : lastText) : r)) }
             rest()
         default: break

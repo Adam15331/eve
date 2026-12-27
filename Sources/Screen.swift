@@ -423,7 +423,7 @@ final class Screen {
         var l = Look()
         guard let app = Screen.frontApp else { l.problem = "No app is in front."; latest = l; return l }
         l.app = app.localizedName ?? "The app"; l.bundle = app.bundleIdentifier ?? ""; l.pid = app.processIdentifier
-        if app != .current, Safety.offLimits.contains(l.bundle) { l.problem = "\(l.app) is off limits to Eve."; latest = l; return l }
+        if app != .current, Safety.offLimits.contains(l.bundle) { l.problem = "\(l.app) is off limits to eve."; latest = l; return l }
         let root = AXUIElementCreateApplication(l.pid), began = Date(), end = began.addingTimeInterval(seconds)
         // Electron apps show their contents only when asked. Other apps ignore this.
         if woken[l.pid] == nil { woken[l.pid] = Date(); AX.hop({ AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue) }) }

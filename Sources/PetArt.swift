@@ -58,7 +58,9 @@ private struct Galaxy: View { var mood: Mood, t: Double
             ZStack { Circle().fill(Color(red: 0.05, green: 0.02, blue: 0.16))
                 Circle().fill(AngularGradient(colors: [.purple, .blue, .cyan, .pink, .indigo, .purple], center: .init(x: 0.42, y: 0.55))).rotationEffect(.radians(v)).blur(radius: 7).opacity(on ? 0.95 : 0.4)
                 Circle().fill(AngularGradient(colors: [.clear, .pink.opacity(0.8), .clear, .cyan.opacity(0.8), .clear], center: .init(x: 0.6, y: 0.4))).rotationEffect(.radians(-v * 0.7)).blur(radius: 5)
-                ForEach(0..<14, id: \.self) { n in Circle().fill(.white).frame(width: n % 3 == 0 ? 2 : 1.2).opacity(0.5 + 0.5 * Double(w(t, 3, Double(n)))).offset(x: cos(Double(n) * 2.4) * Double(6 + n * 13 % 21), y: sin(Double(n) * 2.4) * Double(6 + n * 13 % 21)) }
+                ForEach(0..<14, id: \.self) { n in
+                    let turn: Double = Double(n) * 2.4, far: Double = Double(6 + n * 13 % 21), dx: CGFloat = CGFloat(cos(turn) * far), dy: CGFloat = CGFloat(sin(turn) * far), wide: CGFloat = n % 3 == 0 ? 2 : 1.2
+                    Circle().fill(.white).frame(width: wide).opacity(0.5 + 0.5 * Double(w(t, 3, Double(n)))).offset(x: dx, y: dy) }
                 Circle().fill(RadialGradient(colors: [.black.opacity(0.65), .clear], center: .center, startRadius: 4, endRadius: 24))
                 Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.9), .clear, .white.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.6)
                 Ellipse().fill(.white.opacity(0.5)).frame(width: 17, height: 7).rotationEffect(.degrees(-32)).offset(x: -13, y: -18).blur(radius: 1.5)

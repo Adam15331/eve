@@ -416,7 +416,7 @@ extension Tools {
             (app, title, doc, say) = (x, Back.called(x), u, "Opened \(u.lastPathComponent).")
         }
         let id = Bundle(url: app)?.bundleIdentifier ?? ""
-        if Safety.offLimits.contains(id) { throw Fail("\(title) is off limits to Eve.") }
+        if Safety.offLimits.contains(id) { throw Fail("\(title) is off limits to eve.") }
         try live(); ahead = nil; var again = false
         if doc != nil, let r = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == id && !id.isEmpty }) {
             // A page would open on top of the one they are looking at.
@@ -562,10 +562,10 @@ extension Model {
     func aside(_ t: String) -> Bool {
         guard busy, brain.taken, let b = tools.back, !b.needed, Back.words(t) == nil, let q = Model.quick(t) else { return false }
         switch q {
-        case .app(let a): Tools.launch(a) { _ in }; brain.news += "[Meanwhile the user said \"\(t)\" and Eve opened \(a) in front.]\n"; return true
+        case .app(let a): Tools.launch(a) { _ in }; brain.news += "[Meanwhile the user said \"\(t)\" and eve opened \(a) in front.]\n"; return true
         case .act(let tool, _, _, let did, _) where ["volume", "open_place"].contains(tool):
             let args = plan(q).args; Task { _ = await Tools.$instant.withValue(true) { await self.tools.run(tool, args) } }
-            brain.news += "[Meanwhile the user said \"\(t)\" and Eve \(did).]\n"; return true
+            brain.news += "[Meanwhile the user said \"\(t)\" and eve \(did).]\n"; return true
         default: return false
         }
     }

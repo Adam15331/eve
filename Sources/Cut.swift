@@ -129,7 +129,9 @@ struct Cut: Codable, Equatable {
         let m = s.map { $0 / n }; return (m, (0..<3).map { max(0.02, (q[$0] / n - m[$0] * m[$0]).squareRoot()) })
     }
     static func tint(_ a: (mean: [Double], spread: [Double]), like b: (mean: [Double], spread: [Double])) -> [Double] {
-        let g = (0..<3).map { min(1.7, max(0.6, b.spread[$0] / a.spread[$0])) }; return g + (0..<3).map { min(0.35, max(-0.35, b.mean[$0] - a.mean[$0] * g[$0])) }
+        var g: [Double] = [], shift: [Double] = []
+        for h in 0..<3 { let k: Double = b.spread[h] / a.spread[h], gain: Double = min(1.7, max(0.6, k)), d: Double = b.mean[h] - a.mean[h] * gain; g.append(gain); shift.append(min(0.35, max(-0.35, d))) }
+        return g + shift
     }
     /// Where the faces are, from 0 at the left to 1 at the right, so that a tall crop keeps them in.
     static func faces(_ p: Piece) async -> Double? {
@@ -258,7 +260,11 @@ final class Sheet: NSObject, AVVideoCompositionInstructionProtocol, @unchecked S
         let s = shots.first { t < $0.end - 0.0005 } ?? shots[shots.count - 1], flip = CGAffineTransform(scaleX: 1, y: -1)
         var i = film.transformed(by: flip.concatenating(s.turn).concatenating(flip)); i = i.transformed(by: .init(translationX: -i.extent.minX, y: -i.extent.minY))
         let e = i.extent.size, k = max(box.width / e.width, box.height / e.height); i = i.transformed(by: .init(scaleX: k, y: k), highQualityDownsample: true)
-        let over = i.extent.width - box.width, x = s.centre.map { min(max(i.extent.width * $0 - box.width / 2, 0), max(over, 0)) } ?? over / 2; i = i.transformed(by: .init(translationX: -x, y: -(i.extent.height - box.height) / 2))
+        // In small steps with their types written out: older Swift 6.2 compilers can't work this out in one line.
+        let over: CGFloat = i.extent.width - box.width, spare: CGFloat = i.extent.height - box.height
+        var x: CGFloat = over / 2
+        if let c = s.centre { let want: CGFloat = i.extent.width * CGFloat(c) - box.width / 2; x = min(max(want, 0), max(over, 0)) }
+        i = i.transformed(by: CGAffineTransform(translationX: -x, y: -spare / 2))
         if let c = s.tint, c.count == 6 {
             // Worked out in everyday colour values, so it is applied to those too.
             i = i.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: c[0], y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: c[1], z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: c[2], w: 0), "inputBiasVector": CIVector(x: c[3], y: c[4], z: c[5], w: 0)]).applyingFilter("CIColorClamp").applyingFilter("CISRGBToneCurveToLinear")

@@ -32,8 +32,9 @@ struct MarkView: View {
     @State private var box = CGSize(width: 200, height: 46)
     var body: some View {
         let right: CGFloat = at.x < size.width / 2 ? 1 : -1, down: CGFloat = at.y < size.height * 0.62 ? 1 : -1
-        let c = CGPoint(x: min(max(at.x + right * (box.width / 2 + 76), box.width / 2 + 12), size.width - box.width / 2 - 12), y: at.y + down * (box.height / 2 + 66))
-        let from = CGPoint(x: c.x - right * (box.width / 2 - 14), y: c.y - down * (box.height / 2 + 4)), a = atan2(at.y - from.y, at.x - from.x)
+        let halfW: CGFloat = box.width / 2, halfH: CGFloat = box.height / 2, want: CGFloat = at.x + right * (halfW + 76), most: CGFloat = size.width - halfW - 12
+        let c = CGPoint(x: min(max(want, halfW + 12), most), y: at.y + down * (halfH + 66))
+        let from = CGPoint(x: c.x - right * (halfW - 14), y: c.y - down * (halfH + 4)), a = atan2(at.y - from.y, at.x - from.x)
         ZStack {
             Arrow(from: from, to: CGPoint(x: at.x - cos(a) * 20, y: at.y - sin(a) * 20)).stroke(.white, style: .init(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
                 .shadow(color: .black.opacity(0.65), radius: 3)

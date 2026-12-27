@@ -29,20 +29,20 @@ struct Bar: View {
         .frame(width: 440, alignment: .top).padding(.top, 10).padding(.bottom, 16)
         .contextMenu {
             Button("New conversation") { m.fresh() }
-            Button("Show Eve a job…") { m.teach.begin(nil) }
+            Button("Show eve a job…") { m.teach.begin(nil) }
             Divider()
-            Toggle("Open when I clap twice", isOn: Binding(get: { Clap.on }, set: { on in DispatchQueue.global().async { if !Clap.turn(on), on { DispatchQueue.main.async { m.tell("I couldn't turn that on.") } } } }))
             Toggle("Find pages in my browser history", isOn: Binding(get: { Been.on }, set: { Been.shared.turn($0) }))
             Divider()
             Picker("Pet", selection: Binding(get: { PetHost.kind }, set: { PetHost.kind = $0; m.petTurned() })) { ForEach(PetHost.names.indices, id: \.self) { Text(PetHost.names[$0]).tag($0) }; Divider(); Text("None").tag(-1) }
             Picker("Think with", selection: Binding(get: { AI.now }, set: { m.use($0) })) { Text("Claude").tag(AI.claude); Text("ChatGPT (Codex)").tag(AI.codex) }
             Divider()
+            Button("Set up eve…") { m.setup.again() }
             Button("Allow control of the Mac…") { m.need(.control, again: false) }
             Button("Allow seeing the screen…") { m.need(.sight, again: false) }
             Divider()
             PhoneMenu(m: m)
             Divider()
-            Button("Quit Eve") { NSApp.terminate(nil) }
+            Button("Quit eve") { NSApp.terminate(nil) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .init("JarvisFocus"))) { _ in typing = true }
     }
@@ -61,9 +61,9 @@ struct Bar: View {
     private var field: some View {
         HStack(spacing: 8) {
             TextField("", text: $m.text).textFieldStyle(.plain)
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).focused($typing).onSubmit { m.submit(m.text) }.accessibilityLabel("Tell Eve what to do")
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).focused($typing).onSubmit { m.submit(m.text) }.accessibilityLabel("Tell eve what to do")
                 .overlay(alignment: .leading) { if m.text.isEmpty { Text(m.busy ? m.step : m.hint ?? "Control computer").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1).allowsHitTesting(false) } }
-            if m.busy { stop("Stop") { m.stop() } }
+            if m.busy { stop("Stop eve", close) }
             Button { m.voice.toggle() } label: { Image(systemName: "microphone").font(.system(size: 14, weight: .medium)).foregroundStyle(.white).frame(width: 26, height: 30).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help("Talk").accessibilityLabel("Talk")
         }
@@ -73,7 +73,7 @@ struct Bar: View {
             Orb(level: m.level, busy: m.busy, hearing: m.hearing)
             HStack(spacing: 7) {
                 Text(m.busy ? m.step : m.hint ?? "Listening").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: 230).fixedSize().contentTransition(.opacity).animation(.easeInOut(duration: 0.2), value: m.busy)
-                stop(m.busy ? "Stop" : "Stop listening") { m.busy ? m.stop() : m.voice.finish() }
+                stop("Stop eve", close)        // off completely: the job, the microphone and the bar, until it is opened again
             }.padding(.leading, 12).padding(.trailing, 6).frame(height: 28).modifier(Glass()).overlay(alignment: .topLeading) { cross }
         }
     }

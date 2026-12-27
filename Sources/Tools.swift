@@ -78,7 +78,7 @@ final class Tools {
 
     static func text(_ s: String, error: Bool = false) -> [String: Any] { ["content": [["type": "text", "text": s]], "isError": error] }
 
-    static let wait = "A Mac permission is off. Eve is already showing the user what to do and will repeat this request once it is on. Try nothing else. Reply only: ok"
+    static let wait = "A Mac permission is off. eve is already showing the user what to do and will repeat this request once it is on. Try nothing else. Reply only: ok"
     static let halted = "The user pressed Stop. Do nothing more."
     func live() throws { if stopped { throw Fail(Tools.halted) } }
     private var answered = Answered()
@@ -638,7 +638,7 @@ final class Tools {
             let l = await settle(before, grace: 0.3, cap: 1); return Done(effect("Scrolled.", before, l), l)
         case "type_text":
             try await ready(); let s = try str(a, "text"); let f = try AX.focus()
-            if let f, AX.pid(f) == getpid(), AX.bundle(f) != "test.practice" { throw Fail("The keyboard is still in Eve's own bar. Click the right field first.", look: true) }
+            if let f, AX.pid(f) == getpid(), AX.bundle(f) != "test.practice" { throw Fail("The keyboard is still in eve's own bar. Click the right field first.", look: true) }
             guard s.count <= 6000 else { throw Fail("Too long. Type at most 6000 letters at a time.") }
             let feed = a["_feed"] as? Feed; var all = s
             // In a document a line break is just that. Anywhere else it could send or press something, and is still refused.
@@ -882,7 +882,7 @@ final class Tools {
         var out: [(String, URL)] = []; let fm = FileManager.default
         for d in ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", NSHomeDirectory() + "/Applications", NSHomeDirectory() + "/Applications/Chrome Apps.localized", "/System/Library/CoreServices/Finder.app"] {
             if d.hasSuffix(".app") { out.append(("Finder", URL(fileURLWithPath: d))); continue }
-            for f in (try? fm.contentsOfDirectory(atPath: d)) ?? [] where f.hasSuffix(".app") && !["Jarvis.app", "Eve.app"].contains(f) { out.append((String(f.dropLast(4)), URL(fileURLWithPath: d + "/" + f))) }
+            for f in (try? fm.contentsOfDirectory(atPath: d)) ?? [] where f.hasSuffix(".app") && !["jarvis.app", "eve.app"].contains(f.lowercased()) { out.append((String(f.dropLast(4)), URL(fileURLWithPath: d + "/" + f))) }
         }
         return out
     }
