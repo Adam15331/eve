@@ -1,8 +1,8 @@
-<p align="center"><img src="images/header.png" alt="eve. Say it. Your Mac does it. Clap twice to wake her up." width="900"></p>
+<p align="center"><img src="images/header.png" alt="eve. Say it. Your Mac does it." width="900"></p>
 
 # **Your Mac, by voice. Connect your own Claude or ChatGPT, and eve clicks and types it for you.**
 
-**Clap twice and eve wakes up, even when it's closed.** Or just click it. Say what you want, and it happens. No chat window and hardly any reading.
+**Click it, say what you want, and it happens.** No chat window and hardly any reading.
 
 - "Make a 30 second rough cut of these clips with music"
 - "Put football practice in my calendar on Friday from 4 to 6"
@@ -25,7 +25,6 @@ eve itself is free. Claude and ChatGPT are not part of it, and what you ask coun
 - **Teach it a job.** Say "watch me", do the job, say "done" and give it a name. Later, say "do" and the name. Passwords are left out, and sending, paying or deleting still asks each time.
 - **Follows you, not the TV.** Fan noise is filtered out, and voices much quieter than yours are ignored. Somebody as loud as you can still get through.
 - **Skips the clicking.** Menu commands, reminders, calendar events, notes, dark mode and renaming files are done directly. Your Mac asks once before eve may use each of those apps.
-- **Opens when you clap twice** (turn it on once in the right-click menu). A small helper listens while eve is closed, so the orange microphone dot stays on. It only measures loudness and never records.
 - **Edits video by itself.** "Cut the dead air", "make a 30 second rough cut with music", "add captions", "make a vertical version". Always a new file; the original is never changed.
 - **Work in the background.** Start with "in the background" and eve works in another app without taking your mouse. Some apps can't be worked this way, and eve will tell you.
 - **Use it from your phone.** Right-click the bar and pick "Use from my phone". Same Wi-Fi only, one phone at a time, and it turns itself off after two hours. Use it only on Wi-Fi you trust.
