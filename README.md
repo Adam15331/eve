@@ -5,9 +5,9 @@
 **Clap twice and Eve wakes up, even when it's closed.** Or just click it. Say what you want, and it happens. No chat window and hardly any reading.
 
 - "Make a 30 second rough cut of these clips with music"
-- "Tell Sam I'm running ten minutes late"
 - "Put football practice in my calendar on Friday from 4 to 6"
-- "Open my watch later and play the volcano one"
+- "Open my Watch Later and play the volcano one"
+- "Remind me to call the dentist tomorrow at 5"
 
 Everyday things happen at once, without asking an AI. For everything else, Eve connects to your own Claude or ChatGPT, which looks at the window you are using and does the job.
 
