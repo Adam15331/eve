@@ -5,21 +5,39 @@ stop() { echo "$1" >&2; exit 1; }
 # First, whether this Mac can build it.
 [[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" == 1 ]] || stop "eve needs a Mac with an Apple chip (M1 or newer), and this one has an Intel chip."
 os=$(sw_vers -productVersion); (( ${os%%.*} >= 26 )) || stop "eve needs macOS 26 or newer, and this Mac has macOS $os. Update it in System Settings, General, Software Update."
-xcode-select -p >/dev/null 2>&1 && xcrun --find swiftc >/dev/null 2>&1 || stop "Apple's command line tools are missing. Run: xcode-select --install, wait until it has finished, then run this again."
-v=$(xcrun swiftc --version 2>&1) || stop "Apple's tools aren't ready. Open Xcode once and accept its licence (or run: sudo xcodebuild -license), then run this again."
-[[ "$v" =~ 'Swift version ([0-9]+)\.([0-9]+)' ]] || stop "Apple's Swift compiler didn't answer. Run: xcode-select --install, then run this again."
-sdk=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null) || sdk=0
-(( match[1] * 100 + match[2] >= 602 && ${sdk%%.*} >= 26 )) || stop "Apple's developer tools are too old (Swift $match[1].$match[2]; eve needs 6.2 or newer with macOS 26). Update them in System Settings, General, Software Update, or update Xcode, then run this again."
+# Every Apple compiler on this Mac that is new enough, newest first. An older Xcode may be the chosen one while a newer compiler sits beside it.
+chosen=${DEVELOPER_DIR:-$(xcode-select -p 2>/dev/null)}; found=(); why=""
+for d in "$chosen" /Library/Developer/CommandLineTools /Applications/Xcode*.app/Contents/Developer(N) ~/Applications/Xcode*.app/Contents/Developer(N); do
+  [[ -n "$d" && -d "$d" ]] && (( ! ${found[(I)* $d]} )) || continue
+  v=$(DEVELOPER_DIR=$d xcrun swiftc --version 2>&1) || { why=${why:-"Apple's tools aren't ready. Open Xcode once and accept its licence (or run: sudo xcodebuild -license), then run this again."}; continue; }
+  [[ "$v" =~ 'Swift version ([0-9]+)\.([0-9]+)(\.([0-9]+))?' ]] || continue
+  n=$(( match[1] * 10000 + match[2] * 100 + ${match[4]:-0} )); s=$(DEVELOPER_DIR=$d xcrun --sdk macosx --show-sdk-version 2>/dev/null) || s=0
+  if (( n >= 60200 && ${s%%.*} >= 26 )); then found+=("$n $d"); else why="Apple's developer tools are too old (Swift $match[1].$match[2]; eve needs 6.2 or newer with macOS 26). Update them in System Settings, General, Software Update, or update Xcode, then run this again."; fi
+done
+(( ${#found} )) || stop "${why:-Apple's command line tools are missing. Run: xcode-select --install, wait until it has finished, then run this again.}"
+found=("${(@On)found}")
+
+# Which release this is. Only an untouched copy has a number, and only that one updates itself, so changes of your own are never replaced.
+n=0
+if [[ -n "$EVE_STAGE" ]]; then n=${EVE_NUMBER:-0}
+elif [[ -f RELEASE ]] && tail -n +2 RELEASE | shasum -a 256 -c --status 2>/dev/null && [[ $(ls Sources/*.swift | wc -l) -eq $(grep -c '  Sources/' RELEASE) ]]; then n=$(head -1 RELEASE | cut -d' ' -f2); fi
+[[ "$n" == <-> ]] || n=0
 
 echo "Building eve. This can take a few minutes."
 A=build/eve.app; rm -rf "$A"; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
 # Without -target, a newer compiler would mark the app as needing a newer macOS.
-xcrun swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macosx26.0 "$@" Sources/*.swift -o "$A/Contents/MacOS/Eve" || stop "eve didn't build. The lines with \"error:\" above say why."
+built=""
+for f in $found; do
+  # If the newest one can't build it, the next may.
+  DEVELOPER_DIR=${f#* } xcrun swiftc -O -swift-version 5 -parse-as-library -target arm64-apple-macosx26.0 "$@" Sources/*.swift -o "$A/Contents/MacOS/Eve" && { built=1; break; }
+done
+[[ -n "$built" ]] || stop "eve didn't build. The lines with \"error:\" above say why."
 cp Eve.icns Ball.png "$A/Contents/Resources/"
 cat > "$A/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
 <key>CFBundleName</key><string>eve</string><key>CFBundleDisplayName</key><string>eve</string><key>CFBundleExecutable</key><string>Eve</string><key>CFBundleIdentifier</key><string>local.eve.app</string>
 <key>CFBundleIconFile</key><string>Eve</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1.0</string><key>CFBundleVersion</key><string>1</string>
+<key>EveRelease</key><string>$n</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/>
 <key>NSRemindersFullAccessUsageDescription</key><string>So eve can add reminders for you when you ask.</string>
 <key>NSCalendarsWriteOnlyAccessUsageDescription</key><string>So eve can add events for you when you ask. It can't see what's already in your calendar.</string>
@@ -56,8 +74,10 @@ sign() {
   security list-keychains -d user -s "${before[@]}"; trap - EXIT INT TERM; security lock-keychain "$KC" 2>/dev/null
   return $ok
 }
-sign || { echo "eve couldn't make its own key, so macOS may ask for the permissions again after each update."; codesign --force -s - "$A"; }
+sign || { [[ -z "$EVE_STAGE" ]] || stop "The key could not be used."; echo "eve couldn't make its own key, so macOS may ask for the permissions again after each update."; codesign --force -s - "$A"; }
 codesign --verify "$A" || stop "eve was built but couldn't be signed."
+# An update that eve is making for itself. eve changes over when nobody is using it.
+[[ -z "$EVE_STAGE" ]] || { echo "ready"; exit 0; }
 if [[ "$*" == *TESTING* ]]; then echo "Test build is in $A"; exit; fi
 # What macOS knows eve by. If it is the same as before, the permissions stay.
 mark() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^.*designated => //p'; }
@@ -70,5 +90,7 @@ if [[ -n "$(running)" ]]; then
   [[ -z "$(running)" ]] || kill -9 $(running) 2>/dev/null || true
 fi
 mkdir -p ~/Applications; rsync -a --delete "$A/" "$app/"; open "$app"; echo "eve is in your Applications folder, and open."
-echo "Good to know: right-click eve's bar at the top of the screen (not the Dock icon) for its menu. Teaching it a job, using it from your phone, choosing Claude or ChatGPT and the dragon are all in there."
+if (( n > 0 )); then echo "From now on eve updates itself."; fi
+echo "Good to know: double-tap Caps Lock to turn eve on, and double-tap it again to turn it off. Two normal taps, not very fast ones."
+echo "Also, right-click eve's bar at the top of the screen (not the Dock icon) for its menu. Teaching it a job, using it from your phone, choosing Claude or ChatGPT and the dragon are all in there."
 if [[ -n "$old" && "$old" != "$(mark "$app")" ]]; then echo "Your Mac will ask for eve's permissions one more time. After this they stay on when you update."; fi

@@ -61,17 +61,25 @@ Two more permissions come up once each, the first time a job really needs them:
 
 To do both at the start instead, right-click the bar and choose **Set up eve**.
 
+**Turn eve on and off by double-tapping Caps Lock.** Use two normal taps, because a Mac ignores very quick ones. Off means it stops what it's doing and stops listening. Caps Lock itself ends up as it was, and eve only looks at whether Caps Lock is on, not at what you type. Control + Option + J does the same.
+
+**Say "stop" to stop a job.** Say it again and eve turns off.
+
 **Right-click eve's bar for its menu.** It's easy to miss. Right-click the bar at the top of the screen, not the Dock icon. That's where you use it from your phone, choose Claude or ChatGPT, set it up again, and turn the dragon on or off.
 
 You can stop eve at any time by pressing Esc twice.
 
-To update eve later, run `git pull` and `zsh build.sh` in the same folder. The permissions stay on. If your eve is from before 29 December 2026, macOS asks one last time.
+**eve updates itself.** Every few hours it checks this page. If there is a new version, it builds it while you're away from the Mac and changes over when eve isn't in use. The permissions stay on. If a new version doesn't build or won't open, the old one stays. To check now, right-click the bar and choose **Check for updates**. To turn this off, untick **Update by itself** there.
+
+- Each version is signed by the maker, and eve refuses one that isn't. You are still trusting the maker's updates, so turn this off if you'd rather read the code first.
+- If you change the code, your copy never updates itself.
+- An eve from before 29 December 2026 needs one last update by hand: run `git pull` and `zsh build.sh` in its folder. If macOS asks for the permissions then, that is the last time.
 
 The first build makes a signing key that stays on your Mac, in `Library/Application Support/eve-signing` in your home folder. It is how macOS knows an update is still eve. Keep that folder private, and don't copy it to anyone.
 
 ## If something goes wrong
 
-- **The build stops.** It says why in one sentence. Do what it says, then run `zsh build.sh` again.
+- **The build stops.** It says why in one sentence. Do what it says, then run `zsh build.sh` again. With an older Xcode, run `xcode-select --install` too: the installer uses the newest Apple compiler it finds.
 - **eve is switched on in System Settings but still asks.** This can happen once after updating an older eve. Switch it off and on again there, then reopen eve.
 - **It says Claude is too old.** Press **Update**, or run `claude update` in Terminal. You don't need to change to ChatGPT.
 - **It asks you to sign in.** Press the sign-in button and finish on the page that opens.
@@ -83,12 +91,12 @@ The first build makes a signing key that stays on your Mac, in `Library/Applicat
 You can give this page's link to an AI and ask it to help. Notes for that AI:
 
 - **You are finished when** eve is open, the microphone is allowed, one AI is signed in, and "open my downloads" opens the Downloads folder. Accessibility and screen access come later, when a job needs them. Don't send the person to switch them on first.
-- **Before you finish, tell the person about the menu,** because nothing on screen shows it's there: "Right-click eve's bar at the top of your screen, not the Dock icon, to see everything else it can do, like using it from your phone or teaching it a job. Press Esc twice to stop it."
+- **Before you finish, tell the person how to turn eve on and off, and about the menu,** because nothing on screen shows either: "Double-tap Caps Lock to turn eve on, and double-tap it again to turn it off. Use normal taps, not very fast ones. Right-click eve's bar at the top of your screen, not the Dock icon, to see everything else it can do, like using it from your phone or teaching it a job. Say 'stop' or press Esc twice to stop it."
 - Check first: Apple chip, macOS 26 or newer, and Apple's command line tools. `build.sh` checks these too. If it stops, pass on its reason and fix that; don't change the source.
 - Ask which AI the person already uses, Claude or ChatGPT, and set up only that one. It uses their own plan.
 - If Claude is too old or signed out, update it (`claude update`) or have the person sign in. Don't tell them to switch to ChatGPT.
 - The person turns on the permissions and signs in themselves. Tell them where to look, then wait. Never ask for their password or a code.
-- Rebuilding keeps the permissions, as long as the `eve-signing` folder in Library/Application Support is left alone. Never copy, share or upload that folder.
+- eve updates itself, so don't set up anything for that. Rebuilding by hand keeps the permissions too, as long as the `eve-signing` folder in Library/Application Support is left alone. Never copy, share or upload that folder.
 
 ## How fast it is
 
@@ -107,6 +115,7 @@ That is the first move. Finishing a whole job takes longer, depending on how man
 - When a job needs the AI, what's on your screen (the words and buttons in the window you are using, or a picture of it) is sent to your own Claude or ChatGPT, so to Anthropic or OpenAI. Simple things like "open my downloads" send nothing.
 - eve doesn't save pictures or video of your screen.
 - While phone control is on, a picture of your screen goes to your phone over your own Wi-Fi.
+- To look for updates, eve asks GitHub for one small file. It sends nothing about you.
 - Your voice is turned into words on your Mac. The sound is never sent anywhere.
 - Finding pages from your browser history is off until you turn it on. The history is never sent anywhere.
 
