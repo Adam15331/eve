@@ -24,7 +24,7 @@ eve itself is free. Claude and ChatGPT are not part of it, and what you ask coun
 
 - **Teach it a job.** Say "watch me", do the job, say "done" and give it a name. Later, say "do" and the name. Passwords are left out, and sending, paying or deleting still asks each time.
 - **Follows you, not the TV.** Fan noise is filtered out, and voices much quieter than yours are ignored. Somebody as loud as you can still get through.
-- **Skips the clicking.** Menu commands, reminders, calendar events, notes, dark mode and renaming files are done directly. Your Mac asks once before eve may use each of those apps.
+- **Skips the clicking.** Menu commands, reminders, calendar events, notes, dark mode and renaming files are done directly. Your Mac asks once before eve may use Reminders, Calendar or Notes.
 - **Edits video by itself.** "Cut the dead air", "make a 30 second rough cut with music", "add captions", "make a vertical version". Always a new file; the original is never changed.
 - **Work in the background.** Start with "in the background" and eve works in another app without taking your mouse. Some apps can't be worked this way, and eve will tell you.
 - **Use it from your phone.** Right-click the bar and pick "Use from my phone". Same Wi-Fi only, one phone at a time, and it turns itself off after two hours. Use it only on Wi-Fi you trust.
@@ -50,21 +50,27 @@ cd eve
 zsh build.sh
 ```
 
-3. eve asks for three things. Say yes to each:
-   - **Microphone**, so you can talk to it. It only listens while it's open.
-   - **Accessibility**, so it can click and type for you.
-   - **Screen & System Audio Recording**, so it can find the right buttons. The Mac calls this recording, but eve doesn't save any pictures or video of your screen.
+3. Allow the **microphone** when eve asks. It only listens while it's open. That is all it needs to start, and opening apps, folders and websites never needs more.
 4. Sign in to **one** AI: [Claude Code](https://claude.com/claude-code) **or** the [ChatGPT app](https://chatgpt.com/download). You don't need both.
 5. When eve says "All set! Try saying: open my downloads", try it.
 
+Two more permissions come up once each, the first time a job really needs them:
+
+- **Accessibility**, so it can click and type for you.
+- **Screen & System Audio Recording**, so it can find buttons that can only be seen in a picture. The Mac calls this recording, but eve doesn't save any pictures or video of your screen.
+
+To do both at the start instead, right-click the bar and choose **Set up eve**.
+
 You can stop eve at any time by pressing Esc twice.
 
-To update eve later, run `git pull` and `zsh build.sh` in the same folder. macOS may then ask for the permissions again.
+To update eve later, run `git pull` and `zsh build.sh` in the same folder. The permissions stay on. If your eve is from before 29 December 2026, macOS asks one last time.
+
+The first build makes a signing key that stays on your Mac, in `Library/Application Support/eve-signing` in your home folder. It is how macOS knows an update is still eve. Keep that folder private, and don't copy it to anyone.
 
 ## If something goes wrong
 
 - **The build stops.** It says why in one sentence. Do what it says, then run `zsh build.sh` again.
-- **eve is switched on in System Settings but still asks.** This happens after a rebuild. Switch it off and on again there, then reopen eve.
+- **eve is switched on in System Settings but still asks.** This can happen once after updating an older eve. Switch it off and on again there, then reopen eve.
 - **It says Claude is too old.** Press **Update**, or run `claude update` in Terminal. You don't need to change to ChatGPT.
 - **It asks you to sign in.** Press the sign-in button and finish on the page that opens.
 - **It can't hear you.** Check that eve is on in System Settings, Privacy & Security, Microphone. You can also type.
@@ -74,12 +80,12 @@ To update eve later, run `git pull` and `zsh build.sh` in the same folder. macOS
 
 You can give this page's link to an AI and ask it to help. Notes for that AI:
 
-- **You are finished when** eve is open, its three permissions are on, one AI is signed in, and "open my downloads" opens the Downloads folder.
+- **You are finished when** eve is open, the microphone is allowed, one AI is signed in, and "open my downloads" opens the Downloads folder. Accessibility and screen access come later, when a job needs them. Don't send the person to switch them on first.
 - Check first: Apple chip, macOS 26 or newer, and Apple's command line tools. `build.sh` checks these too. If it stops, pass on its reason and fix that; don't change the source.
 - Ask which AI the person already uses, Claude or ChatGPT, and set up only that one. It uses their own plan.
 - If Claude is too old or signed out, update it (`claude update`) or have the person sign in. Don't tell them to switch to ChatGPT.
 - The person turns on the permissions and signs in themselves. Tell them where to look, then wait. Never ask for their password or a code.
-- Don't rebuild without a reason. Each new build can make macOS forget the permissions.
+- Rebuilding keeps the permissions, as long as the `eve-signing` folder in Library/Application Support is left alone. Never copy, share or upload that folder.
 
 ## How fast it is
 

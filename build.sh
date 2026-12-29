@@ -27,10 +27,38 @@ cat > "$A/Contents/Info.plist" <<P
 <key>NSMicrophoneUsageDescription</key><string>So you can talk to eve. It only listens while it's open.</string>
 </dict></plist>
 P
-xattr -cr "$A"; codesign --force -s - "$A"
+xattr -cr "$A"
+# Signs eve with a key made on this Mac the first time, and kept only here. macOS then sees every later build as the same app, so nobody has to say yes to everything again.
+K=${EVE_KEYS:-~/Library/Application\ Support/eve-signing}; KC="$K/eve.keychain-db"
+newkey() {
+  mkdir -p "$K" && chmod 700 "$K" && (umask 077; /usr/bin/openssl rand -hex 24 > "$K/pass") || return 1
+  local t; t=$(mktemp -d) || return 1
+  printf '[req]\ndistinguished_name=d\nx509_extensions=x\nprompt=no\n[d]\nCN=eve on this Mac\n[x]\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\nbasicConstraints=critical,CA:false\n' > "$t/c"
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 7300 -config "$t/c" -keyout "$t/k.pem" -out "$K/cert.pem" 2>/dev/null &&
+  /usr/bin/openssl pkcs12 -export -inkey "$t/k.pem" -in "$K/cert.pem" -out "$t/k.p12" -passout file:"$K/pass" 2>/dev/null &&
+  security create-keychain -p "$(<"$K/pass")" "$KC" && security set-keychain-settings "$KC" &&
+  security import "$t/k.p12" -k "$KC" -P "$(<"$K/pass")" -T /usr/bin/codesign >/dev/null 2>&1 &&
+  security set-key-partition-list -S apple-tool:,apple: -s -k "$(<"$K/pass")" "$KC" >/dev/null 2>&1
+  local ok=$?; rm -rf "$t"; return $ok
+}
+sign() {
+  [[ -s "$K/cert.pem" && -s "$K/pass" && -f "$KC" ]] || newkey || return 1
+  local before h ok; before=("${(@f)$(security list-keychains -d user | sed 's/^ *"//;s/"$//')}"); before=("${(@)before:#$KC}"); before=("${(@)before:#}")
+  (( ${#before} )) || return 1
+  h=$(/usr/bin/openssl x509 -in "$K/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//;s/://g') || return 1
+  security unlock-keychain -p "$(<"$K/pass")" "$KC" || return 1
+  # On the list only while signing, then your list is put back exactly as it was.
+  trap 'security list-keychains -d user -s "${before[@]}"' EXIT INT TERM
+  security list-keychains -d user -s "${before[@]}" "$KC"
+  codesign --force --timestamp=none --keychain "$KC" -s "$h" "$A" 2>/dev/null; ok=$?
+  security list-keychains -d user -s "${before[@]}"; trap - EXIT INT TERM; security lock-keychain "$KC" 2>/dev/null
+  return $ok
+}
+sign || { echo "eve couldn't make its own key, so macOS may ask for the permissions again after each update."; codesign --force -s - "$A"; }
+codesign --verify "$A" || stop "eve was built but couldn't be signed."
 if [[ "$*" == *TESTING* ]]; then echo "Test build is in $A"; exit; fi
-# macOS ties permissions to the exact build, so it matters whether this one differs from the one it replaces.
-mark() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
+# What macOS knows eve by. If it is the same as before, the permissions stay.
+mark() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^.*designated => //p'; }
 old=""; [[ -d "$app" ]] && old=$(mark "$app")
 # A copy that is running is closed first. Only the one in Applications, never another app with that name.
 running() { ps -xwwo pid=,comm= | awk -v p="$app/Contents/MacOS/Eve" '{ i = $1; sub(/^ *[0-9]+ +/, "") } $0 == p { print i }'; }
@@ -40,4 +68,4 @@ if [[ -n "$(running)" ]]; then
   [[ -z "$(running)" ]] || kill -9 $(running) 2>/dev/null || true
 fi
 mkdir -p ~/Applications; rsync -a --delete "$A/" "$app/"; open "$app"; echo "eve is in your Applications folder, and open."
-if [[ -n "$old" && "$old" != "$(mark "$app")" ]]; then echo "This is a new build, so macOS forgets eve's permissions: when eve asks, switch it off and on again in System Settings, Privacy & Security."; fi
+if [[ -n "$old" && "$old" != "$(mark "$app")" ]]; then echo "Your Mac will ask for eve's permissions one more time. After this they stay on when you update."; fi
