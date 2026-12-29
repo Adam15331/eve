@@ -140,7 +140,7 @@ final class Setup {
     private func finished() {
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 3 - Date().timeIntervalSince(born))) { [weak self] in
             guard let self, !self.active else { return }
-            if !self.m.needSignIn, self.m.note == nil, self.m.question == nil, !self.m.busy { self.m.tell("All set! Try \(Setup.now().mic == .on ? "saying" : "typing"): open my downloads") }
+            if !self.m.needSignIn, self.m.note == nil, self.m.question == nil, !self.m.busy { self.m.tell("All set! Try \(Setup.now().mic == .on ? "saying" : "typing"): open my downloads", detail: "Right-click my bar to see everything else I can do.") }
             self.done()
         }
     }

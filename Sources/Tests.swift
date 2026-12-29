@@ -28,7 +28,13 @@ enum Tests {
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "connect" { var b = 0, n = 0; ConnectTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "connect-real" { ConnectTests.real(); return }        // what is really on this Mac; nothing is asked of either AI
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "memory" { var b = 0, n = 0; memory { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
+        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "probe" { for l in (try? String(contentsOfFile: ProcessInfo.processInfo.environment["PROBE"] ?? "", encoding: .utf8))?.split(separator: "\n") ?? [] { let p = l.components(separatedBy: "\t"), f = p.count > 1 ? p[1] : ""; print(p[0], "=>", WordsTests.does(p[0], f), "| lead", Model.lead(p[0], in: WordsTests.known) ?? "-", Model.stops(p[0]) ? "| STOPS" : "", Model.clears(p[0]) ? "| CLEARS" : "", Voice.tidy(p[0]) != p[0] ? "| tidy: " + Voice.tidy(p[0]) : "", Memory.fits(p[0]) ? "| kept: " + Memory.same(p[0]) : "") }; return }
+        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "words" { setvbuf(stdout, nil, _IOLBF, 0); if ProcessInfo.processInfo.environment["PROBE"] == "long" { WordsTests.long(); return }; var b = 0, n = 0; WordsTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
+        // One of the older groups that touch the same parts, by itself, so each ends in under a minute.
+        if let o = ProcessInfo.processInfo.environment["JARVIS_ONLY"], let g: ((String, Bool) -> Void) -> Void = ["just-shell": ShellTests.run, "just-back": BackTests.run, "just-hands": HandsTests.run, "just-flow": FlowTests.run, "just-more": FlowMore.run, "just-miss": MissTests.run][o] { var b = 0, n = 0; g { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
+        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "hands" { var b = 0, n = 0; let c = { (s: String, k: Bool) in n += 1; if !k { b += 1; print("FAIL", s) } }; HandsMore.run(c); AskLead.run(c); AskMore.run(c); print(n, "hands checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "setup" { var b = 0, n = 0; SetupTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
+        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "extras" { var b = 0, n = 0; ExtrasTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "codex" { var b = 0, n = 0; CodexTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "video" { var b = 0, n = 0; VideoTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "teach" { var b = 0, n = 0; TeachTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "teach checks,", b, "failed"); return }
@@ -43,7 +49,8 @@ enum Tests {
         func no(_ v: Verdict) -> Bool { if case .refuse = v { return true }; return false }
         // JARVIS_PART=a and =b together are the whole check, run side by side to finish sooner.
         let part = ProcessInfo.processInfo.environment["JARVIS_PART"] ?? ""
-        if part == "a" { TripTests.run(t); HandsTests.run(t); FlowTests.run(t); FlowMore.run(t); PaceTests.run(t); MissTests.run(t); AskLead.run(t); AskMore.run(t); print("\(ran) checks"); print(bad == 0 ? "ALL PASS" : "\(bad) failed"); return }
+        if part == "t" { TripTests.run(t); print("\(ran) checks"); print(bad == 0 ? "ALL PASS" : "\(bad) failed"); return }
+        if part == "a" { HandsTests.run(t); FlowTests.run(t); FlowMore.run(t); PaceTests.run(t); MissTests.run(t); AskLead.run(t); AskMore.run(t); HandsMore.run(t); print("\(ran) checks"); print(bad == 0 ? "ALL PASS" : "\(bad) failed"); return }
         let chrome = "com.google.Chrome", notes = "com.apple.Notes", wa = "net.whatsapp.WhatsApp"
         for l in ["Send", "Buy Now", "Delete", "Post", "Place your order", "Checkout", "Check out", "Install", "Allow", "Move to Trash", "Don’t Save", "Pay £3"] { t("asks \(l)", asks(Safety.click(bundle: chrome, label: l, described: "x"))) }
         for l in ["Play", "Search", "Next", "New Note", "Sender", "Postcards", "Orderly", "Budget", "Yesterday", "Library"] { t("allows \(l)", Safety.click(bundle: notes, label: l, described: "open it") == .allow) }
@@ -105,7 +112,7 @@ enum Tests {
         t("unfinished", Voice.unfinished("open the") && Voice.unfinished("Hey Jarvis,") && !Voice.unfinished("Open Minecraft.") && Voice.unfinished("So like, um, I was thinking, can you just...") && !Voice.unfinished("Open Minecraft for me") && !Voice.unfinished("What's on my screen?"))
         for (a, b) in [("Hello Javez.", "Hello Jarvis."), ("open minocraft", "open Minecraft"), ("Open Robnett Studio", "Open Roblox Studio"), ("Search for Stagman fights", "Search for stickman fights")] { t("tidy2 \(Voice.tidy(a))", Voice.tidy(a) == b) }
         t("nonsense app", Tools.match("zzqqxx", names) == nil)
-        if part != "b" { TripTests.run(t); HandsTests.run(t); FlowTests.run(t); FlowMore.run(t); PaceTests.run(t); MissTests.run(t); AskLead.run(t); AskMore.run(t) }
+        if part != "b" { TripTests.run(t); HandsTests.run(t); FlowTests.run(t); FlowMore.run(t); PaceTests.run(t); MissTests.run(t); AskLead.run(t); AskMore.run(t); HandsMore.run(t) }
         for (l, d, ask) in [("I have read and agree to the rules", "Tick the agreement box for the server rules", false), ("I agree to the community guidelines", "Accept the agreement", false), ("I agree to the rules and the licence terms", "Accept", true), ("I agree", "Accept the software licence agreement", true)] {
             let v = Safety.click(bundle: "some.app", label: l, described: d, role: "AXCheckBox", intent: Intent("now the minecraft one too")); var asks = false; if case .ask = v { asks = true }; t("rules \(l)", asks == ask)
         }
@@ -187,8 +194,8 @@ enum Tests {
         t("bar words", Terse.step("Click Join Server, which joins Gaming Hub") == "Working" && Terse.step("Opening Discord") == "Opening Discord" && Terse.step("Looking at your screen") == "Looking" && Terse.step("Pressing Command-N") == "Working")
         t("deeds", Brain.deeds("steps", "1. Discord is open.\n2. Clicked \"Join\".\n3. Waited.\nStopped at step 4 of 5 (click): no\nFront: Discord\n1. x", bad: true) == ["Discord is open.", "Clicked \"Join\"."] && Brain.deeds("click", "Clicked \"A\".\nFront: B", bad: false) == ["Clicked \"A\"."] && Brain.deeds("click", "Nothing", bad: true).isEmpty && Brain.deeds("read_screen", "Front: B", bad: false).isEmpty)
         for f in ["Claude AI usage limit reached", "fetch failed", "overloaded", "weird"] { t("short failure \(f)", Terse.count(Why.of(f).text) <= 13) }
-        WordsMore.run(t); MemoryTests.run(t); t("several at once", SeveralTests.run().1 == 0); t("instant answers", InstantTests.run().1 == 0)
-        LeaveTests.run(t); NativeTests.run(t); PhoneTests.run(t)        // last: on a pretend screen this process is the app in front, and once it has made a window it carries Eve's own name, where typing is refused
+        WordsMore.run(t); WordsTests.run(t); MemoryTests.run(t); t("several at once", SeveralTests.run().1 == 0); t("instant answers", InstantTests.run().1 == 0)
+        LeaveTests.run(t); NativeTests.run(t); PhoneTests.run(t); ExtrasTests.run(t)        // last: on a pretend screen this process is the app in front, and once it has made a window it carries Eve's own name, where typing is refused
         print("\(ran) checks");  print(bad == 0 ? "ALL PASS" : "\(bad) failed")
     }
     enum Say { case go, ask, no }

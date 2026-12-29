@@ -35,7 +35,7 @@ final class Taught {
     // Names. Speech is often misheard: "home work set up" is "homework setup".
     private static let filler: Set<String> = ["the", "my", "a", "an", "please", "job", "task", "routine"]
     static func squash(_ s: String) -> String {
-        let w = Match.plain(s).split(separator: " ").map(String.init), k = w.filter { !filler.contains($0) }; return (k.isEmpty ? w : k).joined()
+        let w = Match.plain(s).split(separator: " ").map(String.init), k = w.filter { !filler.contains($0) }; return (k.joined().count < 2 ? w : k).joined()        // "job 1" needs its "job"
     }
     func exact(_ s: String) -> Job? { let w = Taught.squash(s); return w.isEmpty ? nil : lock.withLock { jobs.first { Taught.squash($0.name) == w } } }
     /// A name that sounds nearly the same, if there is no doubt which. One slip is allowed in every `slack` letters.
@@ -87,10 +87,10 @@ final class Taught {
 /// What must never be written down.
 enum Secret {
     private static func rx(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p, options: .caseInsensitive) }
-    private static let pass = rx(#"\b(?:pass ?(?:word|code|phrase|key)s?|pwd|pin(?: (?:code|number))?|master key)\b"#)
+    private static let pass = rx(#"pass[ _-]?(?:word|code|phrase|wd)|\bpass ?keys?\b|\bpwd\b|\bpin(?: (?:code|number))?\b|\bmaster key\b|passwor[td]|kennwort|contrase[nñ]a|mot de passe|\bsenha\b|парол|كلمة (?:المرور|السر)|密码|密碼|パスワード|비밀번호"#)
     private static let code = rx(#"\b(?:(?:verification|security|confirmation|authentication|auth|access|sms|login|log-?in|sign-?in|backup|recovery|one.?time|\d.?digit)\s?(?:code|pin|key|phrase)s?|enter (?:the |your )?code|otp|2fa|mfa|two.?(?:step|factor)|2.?step|authenticator)\b|^\s*(?:code|digit \d|character \d)\s*$"#)
-    private static let card = rx(#"\b(?:(?:card|account|routing) ?(?:number|no\b|details)|cvv|cvc|csc|expir(?:y|ation)|mm ?/ ?yy|iban|sort code)\b"#)
-    private static let papers = rx(#"\b(?:ssn|social security|national insurance|emirates id|passport|driver'?s licen[cs]e|tax id|api key|secret|token|private key|seed phrase|recovery phrase)\b"#)
+    private static let card = rx(#"\b(?:(?:card|account|routing) ?(?:number|no\b|details|security)|cvv2?|cvc2?|csc|expir(?:y|ation|es)|exp\.? ?date|mm ?/ ?yy|iban|sort code)\b"#)
+    private static let papers = rx(#"\b(?:ssn|social security|national insurance|emirates id|passport|driver'?s licen[cs]e|tax id|api key|secret|token|private key|seed phrase|recovery phrase|maiden name|memorable word|security (?:question|answer))\b"#)
     private static let says = rx(#"\b(?:pass ?(?:word|code)|pin|pwd)\b.{0,12}(?:\bis\b|[:=])\s*\S"#)
     /// Why this text is the user's to type, or nil if it may be kept.
     static func why(_ text: String, label: String, title: String = "", bundle: String = "") -> String? {

@@ -574,7 +574,13 @@ final class Tools {
             let u = URL(fileURLWithPath: (try str(a, "path") as NSString).expandingTildeInPath).resolvingSymlinksInPath()
             var dir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: u.path, isDirectory: &dir) else { throw Fail("That file isn't there.") }
-            if name == "open_file" { try await passes(Safety.file(u, isDirectory: dir.boolValue)); try live(); note("Opening \(u.lastPathComponent)"); NSWorkspace.shared.open(u) }
+            if name == "open_file" { try await passes(Safety.file(u, isDirectory: dir.boolValue, intent: intent)); try live(); note("Opening \(u.lastPathComponent)"); guard NSWorkspace.shared.urlForApplication(toOpen: u) != nil else { throw Fail("No app on this Mac opens that kind of file. Tell the user.") }
+                #if TESTING
+                print("(pretending to open \(u.lastPathComponent))")
+                #else
+                guard NSWorkspace.shared.open(u) else { throw Fail("The Mac couldn't open that file.") }
+                #endif
+            }
             else { if Safety.privatePath(u.path) { throw Fail("That looks private.") }; note("Showing \(u.lastPathComponent)"); NSWorkspace.shared.activateFileViewerSelecting([u]) }
             return Done("Done.")
         case "read_screen":
@@ -652,7 +658,7 @@ final class Tools {
             let paper = Mend.paper(f.map(AX.bundle) ?? "", role: f.flatMap(AX.facts)?.role ?? "")
             func check() throws -> Verdict {
                 let f = try AX.focus(), x = try f.map(facts)
-                return Safety.typing(paper ? all.replacingOccurrences(of: "\n", with: " ") : all, bundle: f.map(AX.bundle) ?? Screen.frontApp?.bundleIdentifier ?? "", secure: IsSecureEventInputEnabled() || x?.secure ?? false, role: x?.role ?? "", intent: intent)
+                return Safety.typing(paper ? all.replacingOccurrences(of: "\n", with: " ") : all, bundle: f.map(AX.bundle) ?? Screen.frontApp?.bundleIdentifier ?? "", secure: IsSecureEventInputEnabled() || x?.secure ?? false, role: x?.role ?? "", box: f.map { "\(x?.name ?? "") \(AX.str($0, "AXPlaceholderValue"))" } ?? "", intent: intent)
             }
             guard !Safety.completesCard(typed, s) else { throw Fail("That looks like a card number. The user must type payment details.") }
             try await passes(try check())
@@ -711,7 +717,7 @@ final class Tools {
             let hint = f.map { [x!.sub, AX.str($0, kAXDescriptionAttribute), AX.str($0, kAXTitleAttribute), AX.str($0, "AXPlaceholderValue")].joined(separator: " ").lowercased() } ?? ""
             let secure = IsSecureEventInputEnabled() || x?.secure ?? false, draft = x?.value ?? ""
             if k.count == 1, k.first!.isNumber { if Safety.completesCard(typed, k) { throw Fail("That looks like a card number. The user must type payment details.") }; typed = (typed + [k]).suffix(24) }
-            if secure { throw Fail("That is a password field. Leave it to the user.") }
+            if secure || k.count == 1 && mods.isDisjoint(with: ["cmd", "ctrl"]) && Safety.exposed("\(x?.name ?? "") \(f.map { AX.str($0, "AXPlaceholderValue") } ?? "")", role: role) { throw Fail("That is a password field. Leave it to the user.") }
             let front = AX.alert(), inText = Safety.textual.contains(role)
             let shell = Shell.key(k, mods: mods, bundle: f.map(AX.bundle) ?? Screen.frontApp?.bundleIdentifier ?? "", title: before.title, focus: hint + " " + (x?.label ?? ""), isText: inText, screen: draft, typed: written, intent: intent)
             try await passes(shell != nil && front == nil ? shell! : Safety.key(k, mods: mods, bundle: f.map(AX.bundle) ?? Screen.frontApp?.bundleIdentifier ?? "", focusIsSearch: hint.contains("search") || (hint.contains("address") && !(f.map(AX.inPage) ?? true)),

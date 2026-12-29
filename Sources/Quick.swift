@@ -14,6 +14,7 @@ enum Direct {
         func cut(_ r: NSRegularExpression, _ t: String) -> String { r.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "") }
         let ends = CharacterSet(charactersIn: " .,!?\n")
         let t = s.replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: ends)
+        guard t.utf16.count < 1000 else { return t }        // no order is that long, and a pasted page would take seconds
         return cut(back, cut(front, t)).trimmingCharacters(in: ends)
     }
 
@@ -21,13 +22,27 @@ enum Direct {
         ("google", "https://www.google.com/search?q="), ("amazon", "https://www.amazon.com/s?k="), ("tiktok", "https://www.tiktok.com/search?q="), ("reddit", "https://www.reddit.com/search/?q="), ("wikipedia", "https://en.wikipedia.org/w/index.php?search="), ("ebay", "https://www.ebay.com/sch/i.html?_nkw=")]
     private static let search = rx(#"^(?:search(?: up)?|look up|look for|find|google)(?: for)? (.+?) (?:on|in) (youtube|google maps|maps|google images|google|amazon|tik ?tok|reddit|wikipedia|ebay)$"#)
     private static let searchIn = rx(#"^search (youtube|google maps|google|amazon|tik ?tok|reddit|wikipedia|ebay) for (.+)$"#)
-    private static let google = rx(#"^google (?!chrome\b|docs\b|drive\b|maps\b|play\b|slides\b|sheets\b|classroom\b|meet\b|translate\b|earth\b|photos\b|calendar\b|images\b|it\b|that\b|this\b)(.+)$"#)
+    private static let google = rx(#"^google (?!chrome\b|docs?\b|(?:sheet|slide)\b|(?:is|isn'?t|was|won'?t|keeps|has|doesn'?t) (?:down|broken|slow|not|work|working|load|loading|open|opening|stuck|frozen|crashing|gone|being)\b|drive\b|maps\b|play\b|slides\b|sheets\b|classroom\b|meet\b|translate\b|earth\b|photos\b|calendar\b|images\b|it\b|that\b|this\b)(.+)$"#)
     private static let page = rx(#"^(?:go to|open(?: up)?|visit|take me to|pull up|go on(?: to)?) ((?:[a-z0-9-]+\.)+(?:com|org|net|io|gg|co|uk|ae|edu|gov|tv|me|app|dev|ai|xyz)(?:/[a-z0-9/_-]*)?)$"#)
     /// Two requests in one, or a follow-up to something else.
-    private static let more = rx(#"\b(?:and (?:then|click|open|play|press|type|send|tell|show|find|go|make|write|put|copy|save)|then|after that|instead)\b"#)
+    private static let more: NSRegularExpression = {
+        let always = "then|click|open|play|press|type|send|tell|show|find|go|make|write|put|copy|save|subscribe", acts = "watch|like|add|buy|order|sort|filter|pick|choose|select|get|give|read|download|install|follow|join|share|post|message|text|email|call|turn|set|start|pause|stop|close|check|compare|see|look|search|scroll|book|ask|delete|remove|summari[sz]e|explain|translate|tap|skip|take|bring|use|try"
+        // "Law and order" is one thing to look for; "and order one" is something to do.
+        let what = "it|them|one|this|that|these|those|the|me|my|some|any|a|an|to|by|for|on|up|down|all|each|whatever|which|two|three"
+        return rx("\\b(?:and (?:(?:\(always))|(?:\(acts)) (?:\(what)))|then|after that|instead|but (?:don'?t|do not|only|not|no|skip|just))\\b|[,.;:] (?:and |then |please )*(?:(?:\(always))|(?:\(acts)) (?:\(what)))\\b")
+    }()
+    /// "This song", "my last order", "what this error means": something on the screen or their own, not words to look up. Only the AI can tell what is meant.
+    private static let points = rx(#"^(?:this|that|these|those|his|her|their)\b(?! (?:is|was)\b)|\b(?:this|that|these|those)$|\b(?:this|that|these|those) (?:error|message|word|thing|song|game|page|guy|girl|man|woman|person|code|problem|picture|image|photo|video|book|one|means?)\b|^(?:it|him|them|me|us)$"#)
+    /// After "find" and "look for", these are places on the page.
+    private static let theirs = rx(#"^(?:my|our)\b|^the .*\b(?:buttons?|settings?|menu|link|tab|icon|options?|comments?|one|ones)$"#)
+    /// Google Maps would take the whole of it for the name of a place.
+    private static let route = rx(#"\b(?:from|via|avoiding|without)\b|\b(?:by|on) (?:bus|train|car|bike|foot|tube|metro|subway|taxi|plane|boat|public transport)\b|^(?:my|our|his|her|their|your|there|here|it|that|this)\b"#)
+    /// Changed their mind in the same breath: "open Chrome, no wait, Safari". Doing the first half would be wrong.
+    private static let corrects = rx(#"\b(?:no,? wait|wait,? no|actually|scratch that|i mean|i meant|just kidding|on second thoughts?)\b|(?:[,;!?]\s*|\.\s+)(?:no|not|wait|sorry|oops|cancel|stop|don'?t|do not|forget (?:it|that))\b|\bnever ?mind[ .!]*$"#)
+    static func corrected(_ s: String) -> Bool { hits(corrects, s.replacingOccurrences(of: "’", with: "'")) }
     private static let click = rx(#"^(?:click|press|tap|hit)(?: on)?(?: the)? (.+?)(?: (?:button|link|tab|icon|option))?$"#)
     private static let vague = rx(#"\b(?:first|second|third|fourth|fifth|last|next|previous|other|top|bottom|left|right|middle|big|small|red|blue|green|it|this|that|these|those|one|here|there|everything|all|random|any|my|his|her|their|times|twice|until|where|which)\b|\d+ times"#)
-    private static let way = rx(#"^(?:(?:get|show|give) me )?(?:the )?directions (?:to|for) (?:the )?(.+)$"#)
+    private static let way = rx(#"^(?:(?:get|show|give) me )?(?:the )?directions (?:to|for(?! \w+ing\b)) (?:the )?(.+)$"#)
     private static let quit = rx(#"^(?:close|quit|exit|shut)(?: (?:out of|down))? (?:the )?(.+?)(?: app| application)?$"#)
     private static let setVolume = rx(#"^(?:set|put|turn)(?: the| my)? volume (?:to|at) (\d{1,3})(?: ?%| percent)?$"#)
     private static let looks = rx(#"^(?:(?:turn|switch|put) on |(?:switch|change|go|turn|set)(?: my mac| the mac| my computer| it)? (?:in)?to |use |enable |put (?:my mac|the mac|my computer) (?:in|on|into) )?(dark|light) mode(?: on)?(?: on my (?:mac|computer|laptop))?$"#), unlooks = rx(#"^(?:(?:turn|switch) off (dark|light) mode|(?:turn|switch) (dark|light) mode off|(?:disable|exit|leave|get out of) (dark|light) mode)(?: on my (?:mac|computer|laptop))?$"#), turnOn = rx(#"^(?:turn|switch) (dark|light) mode on$"#)
@@ -57,13 +72,17 @@ enum Direct {
         let raw = trim(s), t = raw.lowercased(); guard !t.isEmpty, t.count < 140 else { return nil }
         func web(_ base: String, _ q: String, _ n: String) -> Q? {
             var ok = CharacterSet.alphanumerics; ok.insert(charactersIn: "-_.~")
-            guard !hits(more, q), let e = q.addingPercentEncoding(withAllowedCharacters: ok) else { return nil }
+            guard !hits(more, q), !hits(points, q), let e = q.addingPercentEncoding(withAllowedCharacters: ok) else { return nil }
             return .act("open_url", ["url": base + e, "look": "no"], "Searching \(n)", "searched \(n) for \(q)", open: true)
         }
         if let m = take(searchIn, raw), let p = place(m[1]) { return web(p.1, m[2], p.0) }
-        if let m = take(search, raw), let p = place(m[2]), !["it", "that", "this", "him", "her", "them"].contains(m[1].lowercased()) { return web(p.1, m[1], p.0) }
+        if let m = take(search, raw), let p = place(m[2]), m[1].lowercased() != "her", !((t.hasPrefix("find") || t.hasPrefix("look for")) && hits(theirs, m[1])) { return web(p.1, m[1], p.0) }
         if let m = take(google, raw) { return web("https://www.google.com/search?q=", m[1], "Google") }
-        if let m = take(page, t.replacingOccurrences(of: " dot ", with: ".")) { return .act("open_url", ["url": "https://" + m[1], "look": "no"], "Opening \(m[1])", "opened \(m[1])") }
+        if let m = take(page, raw.replacingOccurrences(of: " dot ", with: ".", options: .caseInsensitive)) {
+            // Capitals don't matter in the site's name. After it they can mean another page.
+            let host = m[1].prefix { $0 != "/" }, u = host.lowercased() + m[1].dropFirst(host.count)
+            return .act("open_url", ["url": "https://" + u, "look": "no"], "Opening \(u)", "opened \(u)")
+        }
         func key(_ k: (String, String)) -> Q { .act("press_key", ["keys": k.0], "Working", k.1) }
         let browser = Safety.isBrowser(front)
         if browser, let k = browsing[t] { return key(k) }
@@ -77,10 +96,10 @@ enum Direct {
         if let m = take(setVolume, t), let n = Int(m[1]), n <= 100 { return .act("volume", ["to": "\(n)"], "Setting the volume", "set the volume to \(n)") }
         if let m = take(looks, t) ?? take(turnOn, t) { return .act("appearance", ["to": m[1]], "Switching to \(m[1]) mode", "switched the Mac to \(m[1]) mode") }
         if let m = take(unlooks, t) { let d = m.dropFirst().contains("dark") ? "light" : "dark"; return .act("appearance", ["to": d], "Switching to \(d) mode", "switched the Mac to \(d) mode") }
-        if let m = take(quit, t), let a = known[Model.plain(m[1])], a != "Finder" { return .act("quit_app", ["name": a], "Closing \(a)", "closed \(a)") }
+        if let m = take(quit, t), let a = known[Model.plain(m[1])], a != "Finder", !hasPart(t, m[1], front) { return .act("quit_app", ["name": a], "Closing \(a)", "closed \(a)") }
         if ["what time is it", "what's the time", "what is the time", "tell me the time"].contains(t) { return .answer("time") }
         if ["what day is it", "what's the date", "what is the date", "what's today's date", "what day is it today", "what is today's date", "what's the date today"].contains(t) { return .answer("date") }
-        if let m = take(way, raw), !hits(more, m[1]) { return web("https://www.google.com/maps/dir/?api=1&destination=", m[1], "Google Maps") }
+        if let m = take(way, raw), !hits(more, m[1]), !hits(route, m[1]) { return web("https://www.google.com/maps/dir/?api=1&destination=", m[1], "Google Maps") }
         if let a = Instant.answer(raw) { return .answer("=" + a) }
         if let m = take(click, raw) {
             let l = m[1]; if !t.hasPrefix("click"), !t.hasPrefix("tap"), let k = keys[l.lowercased()] { return key((k, "pressed \(l)")) }
@@ -88,6 +107,11 @@ enum Direct {
             return .act("click", ["label": l, "what": "Click \(l)", "patience": "0.1"], "Clicking", "clicked \(l)", open: true)
         }
         return nil
+    }
+    /// "Close messages" on a website, or "close settings" in a game, is about something in there. "Quit" and "the Messages app" always mean the app.
+    private static func hasPart(_ t: String, _ name: String, _ front: String) -> Bool {
+        guard !t.hasPrefix("quit"), !t.hasSuffix(" app"), !t.hasSuffix(" application"), !Places.desk.contains(front), Safety.isBrowser(front) || !front.hasPrefix("com.apple.") else { return false }
+        return Model.common.contains(Model.plain(name)) || Model.plain(name) == "preview"
     }
     private static let joint = rx(#"(?:\s*,\s*(?:and\s+)?(?:then\s+)?|\s+and\s+(?:then\s+)?|\s+then\s+|\s*\.\s+(?:then\s+)?)"#)
     private static let verb = rx(#"^(?:open|launch|start|go to|go on|pull up|bring up|take me to|show me|visit|search|look up|google|find|load|run|fire up|switch to|get|make|create|new)\b"#)

@@ -79,8 +79,8 @@ final class Memory {
     static func changes(_ label: String) -> Bool { let w = Match.plain(label).split(separator: " ").map(String.init); return w.count <= 4 && !Set(w).isDisjoint(with: turns) }
     /// Whether the same words always mean the same harmless job.
     static func fits(_ s: String) -> Bool {
-        let w = words(s), i = Intent(s)
-        return (2...14).contains(w.count) && Set(w).isDisjoint(with: loose) && !Terse.question(s) && !Intent.refuses(s) && (going.contains(w[0]) && i.wanted.isSubset(of: calm.union([.settings])) || looking.contains(w[0]) && i.wanted.isSubset(of: calm)) && !i.pays && !Safety.hasCardNumber(s)
+        let w = words(s); guard (2...14).contains(w.count) else { return false }; let i = Intent(s)        // reading a long pasted list for what it asks takes seconds
+        return Set(w).isDisjoint(with: loose) && !Terse.question(s) && !Intent.refuses(s) && !Direct.corrected(s) && (going.contains(w[0]) && i.wanted.isSubset(of: calm.union([.settings])) || looking.contains(w[0]) && i.wanted.isSubset(of: calm)) && !i.pays && !Safety.hasCardNumber(s)
     }
     private static let wiping = try! NSRegularExpression(pattern: #"^(?:forget|clear|delete|erase|wipe) (?:everything (?:you(?:'ve| have)? )(?:learned|learnt|remember(?:ed)?|saved)|what you(?:'ve| have)? (?:learned|learnt|remember(?:ed)?)|(?:all )?your memory|the (?:jobs|steps) you(?:'ve| have)? (?:learned|learnt|remember(?:ed)?|saved))$"#, options: .caseInsensitive)
     static func wipes(_ s: String) -> Bool { let t = Direct.trim(s); return wiping.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil }

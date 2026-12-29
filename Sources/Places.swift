@@ -75,7 +75,7 @@ enum Places {
     private static let gear: Set<String> = Set(["sound settings", "audio settings", "keyboard settings", "mouse settings", "network settings", "internet settings"].map { gist($0.split(separator: " ").map(String.init)) })
 
     static func find(_ s: String, front: String, steam hasSteam: Bool = true) -> Place? {
-        var w = Model.core(s); guard w.count > 1, w.count < 10 else { return nil }; let verb = w.removeFirst(); guard verbs.contains(verb) else { return nil }
+        var w = Model.core(s); guard w.count > 1, w.count < 10 else { return nil }; let verb = w.removeFirst(); guard verbs.contains(verb), verb != "take" || w.first == "me" else { return nil }        // "take screenshots" is something to do
         let g = gist(w); guard !g.isEmpty else { return nil }
         if let p = web[g] {
             // In the Roblox app itself, the page there is meant.

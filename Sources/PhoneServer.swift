@@ -80,7 +80,8 @@ final class PhoneDoor {
     private enum Stage { case empty, code(Data, Double), asking(Data, String, Double, yes: Bool), inside(Data, String), shut }
     static let codeLife = 120.0, askLife = 60.0, most = 5, name = "__Host-eve"
     let host: String, desk: Desk
-    private var stage = Stage.empty, calm = Bucket(rate: 5, most: 20), busy = Bucket(rate: 15, most: 40), orders = Bucket(rate: 1, most: 5)
+    private var stage = Stage.empty
+    var calm = Bucket(rate: 5, most: 20), busy = Bucket(rate: 15, most: 40), orders = Bucket(rate: 1, most: 5)
     private(set) var fails = 0
     /// A phone used the code: show this number and ask. / The phone is in. / Phone control has to go off.
     var knock: (String) -> Void = { _ in }, welcome: () -> Void = {}, shut: (Why) -> Void = { _ in }
@@ -162,7 +163,7 @@ final class PhoneDoor {
     }
     private func cookie(_ v: String) -> (String, String) { ("Set-Cookie", "\(Self.name)=\(v); Path=/; Secure; HttpOnly; SameSite=Strict") }
 
-    private func inside(_ r: PhoneRequest, _ done: @escaping (PhoneReply) -> Void) {
+    func inside(_ r: PhoneRequest, _ done: @escaping (PhoneReply) -> Void) {
         let bad = PhoneReply.no(400)
         switch r.path {
         case "/state":
@@ -311,13 +312,13 @@ enum PhoneNet {
 
 /// The Mac's own certificate for the phone. Made here once, kept in Eve's folder for this user only, and never put in the keychain.
 enum PhoneKey {
-    private static func openssl(_ a: [String], in dir: URL, say: String = "") -> Data? {
+    static func openssl(_ a: [String], in dir: URL, say: String = "") -> Data? {
         let p = Process(), i = Pipe(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/openssl"); p.arguments = a; p.currentDirectoryURL = dir; p.environment = ["PATH": "/usr/bin:/bin"]
         p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice; guard (try? p.run()) != nil else { return nil }
         try? i.fileHandleForWriting.write(contentsOf: Data(say.utf8)); try? i.fileHandleForWriting.close()
         let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return p.terminationStatus == 0 ? d : nil
     }
-    private static func safe(_ u: URL) -> Bool { var s = stat(); return lstat(u.path, &s) == 0 && s.st_mode & S_IFMT == S_IFREG && s.st_uid == getuid() && s.st_mode & 0o077 == 0 }
+    static func safe(_ u: URL) -> Bool { var s = stat(); return lstat(u.path, &s) == 0 && s.st_mode & S_IFMT == S_IFREG && s.st_uid == getuid() && s.st_mode & 0o077 == 0 }
     static func get(_ home: URL, _ address: String) -> (id: sec_identity_t, print: String)? {
         let dir = home.appendingPathComponent("phone"), f = FileManager.default, key = dir.appendingPathComponent("key.pem"), cert = dir.appendingPathComponent("cert.pem"), mark = dir.appendingPathComponent("for")
         let old = (try? String(contentsOf: mark, encoding: .utf8))?.split(separator: " ").map(String.init) ?? []
@@ -331,6 +332,9 @@ enum PhoneKey {
             for u in [key, cert, mark] { try? f.setAttributes([.posixPermissions: 0o600], ofItemAtPath: u.path) }
             guard [key, cert, mark].allSatisfy(safe) else { return nil }
         }
+        return load(dir)
+    }
+    static func load(_ dir: URL) -> (id: sec_identity_t, print: String)? {
         let pass = PhoneDoor.secret(); var out: CFArray?
         guard let p12 = openssl(["pkcs12", "-export", "-inkey", "key.pem", "-in", "cert.pem", "-passout", "stdin"], in: dir, say: pass + "\n"),
               SecPKCS12Import(p12 as CFData, [kSecImportExportPassphrase: pass, kSecImportToMemoryOnly: true] as CFDictionary, &out) == errSecSuccess,

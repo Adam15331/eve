@@ -318,7 +318,7 @@ final class Voice {
     /// Fixes names the recogniser is known to get wrong.
     static func tidy(_ s: String) -> String {
         var o = s
-        for (bad, good) in [("(stig|stag|steg) ?man", "stickman"), ("stick man", "stickman"), ("(jervis|jarvis's|travis|jarvus)(?=[ ,.!?]|$)", "Jarvis"), ("they,? jarvis", "Hey Jarvis"), ("^(hey|hi|hello|okay|ok),? (steve|eva|eves|ev|ive|heave|yves|eave|eeve)(?=[ ,.!?]|$)", "$1 Eve"), ("(roadblocks?|row ?blocks?|robloks)", "Roblox"), ("geometry (dish|-?dashed|cash)", "Geometry Dash"), ("geometry ?[-–—]+", "Geometry Dash"), ("mine craft", "Minecraft"), ("(mino|mini|minor ?)(craft|crat|graft)", "Minecraft"), ("ja(vez|vis|rvez)", "Jarvis"), ("(roblex|roblic|roblick?s?|robnett?|roblett)(?= studio)", "Roblox")] {
+        for (bad, good) in [("(stig|stag|steg) ?man", "stickman"), ("stick man", "stickman"), ("(jervis|jarvis's|jarvus)(?=[ ,.!?]|$)", "Jarvis"), ("^(hey|hi|hello|okay|ok),? travis(?=[ ,.!?]|$)", "$1 Jarvis"), ("they,? jarvis", "Hey Jarvis"), ("^(hey|hi|hello|okay|ok),? (steve|eva|eves|ev|ive|heave|yves|eave|eeve)(?=[ ,.!?]|$)", "$1 Eve"), ("(roadblocks?|row ?blocks?|robloks)", "Roblox"), ("geometry (dish|-?dashed|cash)", "Geometry Dash"), ("geometry ?[-–—]+", "Geometry Dash"), ("mine craft", "Minecraft"), ("(mino|mini|minor ?)(craft|crat|graft)", "Minecraft"), ("ja(vez|vis|rvez)", "Jarvis"), ("(roblex|roblic|roblick?s?|robnett?|roblett)(?= studio)", "Roblox")] {
             o = o.replacingOccurrences(of: "\\b" + bad, with: good, options: [.regularExpression, .caseInsensitive])
         }
         return o

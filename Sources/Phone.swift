@@ -119,22 +119,24 @@ final class Phone: ObservableObject {
     // MARK: What the phone may do
     /// Four things, each checked again here on the main thread: still on, the same session, and the screen unlocked.
     private func desk(_ mine: Int) -> PhoneDoor.Desk {
-        func main(_ no: @escaping () -> Void, _ f: @escaping (Model) -> Void) {
-            DispatchQueue.main.async { guard self.on, self.inside, self.turn == mine, let m = self.m else { return self.back(no) }; if m.locked || Phone.screenLocked { self.off(); return self.back(no) }; f(m) }
-        }
+        Phone.desk(gate: { guard self.on, self.inside, self.turn == mine, let m = self.m else { return nil }; if m.locked || Phone.screenLocked { self.off(); return nil }; return m }, back: { self.back($0) }, eye: eye)
+    }
+    /// `gate` gives the model only while the phone may use it. `closed` is asked when it may not: true means eve is only closed.
+    static func desk(gate: @escaping () -> Model?, back: @escaping (@escaping () -> Void) -> Void, eye: DispatchQueue, closed: @escaping () -> Bool = { false }) -> PhoneDoor.Desk {
+        func main(_ no: @escaping () -> Void, _ f: @escaping (Model) -> Void) { DispatchQueue.main.async { if let m = gate() { f(m) } else { back(no) } } }
         return .init(
-            state: { done in main({ done(nil) }) { m in
+            state: { done in main({ DispatchQueue.main.async { let c = closed(); back { done(c ? ["closed": true] : nil) } } }) { m in
                 var o: [String: Any] = ["busy": m.busy, "step": String((m.busy || m.question != nil ? m.step : m.hint ?? "").prefix(200)), "note": String((m.note ?? "").prefix(6000))]
                 if let q = m.question { o["ask"] = ["id": m.questionID, "text": String(q.prefix(2000))] }
-                self.back { done(o) }
+                back { done(o) }
             } },
-            ask: { s, done in main({ done(false) }) { m in Log.add("asked by phone"); if Model.stops(s) { m.stop() } else if m.teach.own(s) { return self.back { done(false) } } else { m.submit(s) }; self.back { done(true) } } },
+            ask: { s, done in main({ done(false) }) { m in Log.add("asked by phone"); if Model.stops(s) { m.stop() } else if m.teach.own(s) { return back { done(false) } } else { m.submit(s) }; back { done(true) } } },
             answer: { id, yes, done in main({ done(false) }) { m in
-                guard m.question != nil, !m.questionID.isEmpty, m.questionID == id else { return self.back { done(false) } }        // a late tap can't answer another question
-                Log.add("answered by phone"); m.decide(yes); self.back { done(true) }
+                guard m.question != nil, !m.questionID.isEmpty, m.questionID == id else { return back { done(false) } }        // a late tap can't answer another question
+                Log.add("answered by phone"); m.decide(yes); back { done(true) }
             } },
-            stop: { done in main({ done() }) { m in Log.add("stopped by phone"); m.stop(); self.back(done) } },
-            picture: { was, done in main({ done(.hidden) }) { m in let live = m.tools.screen.live; self.eye.async { let s = Phone.shot(live, was); self.back { done(s) } } } })
+            stop: { done in main({ done() }) { m in Log.add("stopped by phone"); m.stop(); back(done) } },
+            picture: { was, done in main({ done(.hidden) }) { m in let live = m.tools.screen.live; eye.async { let s = Phone.shot(live, was); back { done(s) } } } })
     }
     private func back(_ f: @escaping () -> Void) { if let s = server { s.q.async(execute: f) } }
 

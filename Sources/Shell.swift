@@ -36,19 +36,32 @@ enum Shell {
 
     private static let looks: Set<String> = ["ls", "cd", "pwd", "echo", "date", "cal", "whoami", "clear", "history", "which", "man", "top", "htop", "uptime", "df", "du", "ps", "ping", "say", "cat", "head", "tail", "less", "more", "wc", "grep", "rg", "find", "mkdir", "touch", "tree", "sw_vers", "uname", "sleep", "true", "sort", "uniq", "file", "stat", "hostname", "claude", "codex", "exit", "help", "type", "cowsay", "neofetch", "fastfetch"]
     /// These can lose work, change the Mac or send something out, so the user sees the exact line first.
-    private static let grave: Set<String> = ["rm", "srm", "rmdir", "unlink", "shred", "truncate", "sudo", "su", "doas", "dd", "diskutil", "hdiutil", "kill", "killall", "pkill", "shutdown", "reboot", "halt", "launchctl", "crontab", "at", "defaults", "nvram", "pmset", "networksetup", "scutil", "systemsetup", "dscl",
-        "chmod", "chown", "chflags", "xattr", "eval", "exec", "osascript", "nc", "ncat", "ssh", "scp", "sftp", "rsync", "ftp", "telnet", "tee", "xargs", "installer", "softwareupdate", "sh", "bash", "zsh", "fish", "csh", "ksh", "dash", "mail", "sendmail", "base64", "alias", "function", "trap", "source", ".", "ln", "tmutil", "screencapture", "pbpaste", "env", "printenv", "set", "export"]
+    private static let grave: Set<String> = ["rm", "grm", "srm", "gshred", "gtruncate", "mv", "gmv", "cp", "gcp", "ditto", "install", "patch", "ed", "ex", "rmdir", "unlink", "shred", "truncate", "sudo", "su", "doas", "dd", "diskutil", "hdiutil", "kill", "killall", "pkill", "shutdown", "reboot", "halt", "launchctl", "crontab", "at", "defaults", "nvram", "pmset", "networksetup", "scutil", "systemsetup", "dscl",
+        "chmod", "chown", "chflags", "xattr", "eval", "exec", "osascript", "nc", "ncat", "ssh", "scp", "sftp", "rsync", "ftp", "telnet", "tee", "xargs", "installer", "softwareupdate", "sh", "bash", "zsh", "fish", "csh", "ksh", "dash", "mail", "sendmail", "base64", "alias", "function", "trap", "source", ".", "ln", "tmutil", "screencapture", "pbpaste", "env", "printenv", "set", "export",
+        // These run another command, or empty a whole store.
+        "timeout", "gtimeout", "watch", "parallel", "busybox", "toybox", "xcrun", "stdbuf", "setsid", "script", "expect", "mdutil", "dropdb", "dropuser", "redis-cli", "rclone", "stripe", "automator", "shortcuts"]
     /// The Mac's own guards and stored passwords. Not even with a yes.
     private static let never: Set<String> = ["csrutil", "spctl", "tccutil", "security", "fdesetup", "codesign", "sysadminctl", "visudo", "passwd"]
     private static let twice: [(NSRegularExpression, String)] = [
-        (rx(#"^git\b.*\b(?:push|reset|clean|restore|rebase|filter-branch|gc|stash (?:drop|clear))\b|^git\b.*\bcheckout\b.*(?:--|\s\.(?:\s|$))|^git\b.*\bbranch\b.*\s-D\b|^git\b.*(?:-c|config)\b"#), "git"),
+        (rx(#"^git\b.*\b(?:push|reset|clean|restore|rebase|filter-branch|gc|rm|stash (?:drop|clear)|tag .*-d|worktree remove)\b|^git\b.*\bcheckout\b.*(?:--|\s\.(?:\s|$))|^git\b.*\bbranch\b.*\s-D\b|^git\b.*(?:-c|config)\b"#), "git"),
         (rx(#"^find\b.*\s-(?:delete|exec|execdir|ok|okdir|fprint)"#), "find"),
-        (rx(#"^(?:curl|wget)\b.*\s(?:-d|-F|-T|-X|-o|-O|-K|--data\S*|--form\S*|--upload\S*|--request|--output|--post\S*|--config)(?:\s|=|$)"#), "web"),
-        (rx(#"^(?:npm|pnpm|yarn|bun|cargo|gem|twine|gh|docker|kubectl|aws|gcloud|heroku|vercel|netlify|terraform)\b.*\b(?:publish|delete|destroy|remove|rm|prune|deploy|create|merge|apply|unpublish|system)\b"#), "publish"),
+        (rx(#"^(?:sed\b.*\s-\w*i|awk\b.*(?:system|getline|\|)|gawk\b.*(?:system|getline|\|)|unzip\b.*\s-\w*o|zip\b.*\s-\w*m|deno eval)"#), "hides or replaces"),
+        (rx(#"^(?:psql|mysql|mariadb|sqlite3|mongosh?)\b.*\b(?:drop|delete|truncate|update|remove|alter)"#), "database"),
+        (rx(#"^(?:curl|wget)\b.*\s(?:-(?!-)\w*[dFTXoOK]|--data\S*|--form\S*|--upload\S*|--request|--output|--post\S*|--config)(?:\s|=|$)"#), "web"),
+        (rx(#"^(?:npm|pnpm|yarn|bun|cargo|gem|twine|gh|docker|kubectl|aws|gcloud|heroku|vercel|netlify|terraform)\b.*\b(?:publish|delete|destroy|remove|rm|prune|deploy|create|merge|apply|unpublish|system|close|rb|sync|mv|cp)\b"#), "publish"),
         (rx(#"^(?:brew|pip3?|npm|gem|cargo|mas|port|apt)\b.*\b(?:uninstall|remove|cleanup|autoremove)\b"#), "remove"),
-        (rx(#"^(?:python3?|node|ruby|perl|php|deno)\b.*\s-(?:c|e|r|-eval)\b"#), "inline"),
+        (rx(#"^(?:python3?|node|ruby|perl|php|deno)\b.*\s-(?:[a-z]{0,3}[cer]|-eval|-print)\b"#), "inline"),
     ]
-    private static let adds = rx(#"^(?:brew|pip3?|pipx|uv|npm|pnpm|yarn|bun|gem|cargo|mas|port|apt|go)\b.*\b(?:install|add|i|get|upgrade|update)\b|^npx\b"#)
+    private static let adds = rx(#"^(?:brew|pip3?|pipx|uv|npm|pnpm|yarn|bun|gem|cargo|mas|port|apt|go)\b.*\b(?:install|add|i|get|upgrade|update)\b|^npx\b|^wget\b(?!.*\s-(?:\w*O ?-|-spider))"#)
+    /// Harmless enough that the user's own words are the yes, if they said this very command. Never deleting, forcing or anything as the administrator.
+    private static let sayable = rx(#"^(?:git push(?: (?:-u|--set-upstream|(?!-)[\w./-]+))*|chmod (?:[ua]*)\+x [\w./~-]+|(?:source|\.) [\w./~-]*activate|killall [\w ]+|ssh [\w.@-]+|npx (?!-)[\w@/. -]+|(?:brew|npm|pnpm|yarn|pip3?|mas) (?:update|upgrade|install|add|i)(?: (?!-)[\w@/.-]+)*|(?:mv|cp) [\w./~-]+ [\w./~-]+)$"#)
+    private static let nay = rx(#"\b(?:dont|do not|never|not|without|unless|until|before|what|why|should|explain|does)\b"#), told = rx(#"\b(?:run|type|enter|execute|do|use|launch|start)\b"#), pushes = rx(#"\bpush (?:\w+ ){0,4}(?:code|changes|commits?|branch|repo|repository|project|git|github|gitlab)\b"#)
+    /// Moving and copying can write over a file, so it takes the user's word for it.
+    private static let shifts = rx(#"\b(?:cop(?:y|ies)|mov(?:e|ing)|renam(?:e|ing)|back ?up|duplicate)\b"#)
+    private static func said(_ s: String, _ i: Intent) -> Bool {
+        guard sayable.hits(s), !i.checks, i.refused.isEmpty, !nay.hits(i.words) else { return false }
+        return told.hits(i.words) && " \(i.words) ".contains(" \(Intent.plain(s)) ") || s.hasPrefix("git push") && pushes.hits(i.words)
+    }
     private static let hidden = rx(#"(?:^|[\s/~=\"'])\.(?:ssh|aws|gnupg|env|netrc|npmrc|pypirc|kube|docker|zsh_history|bash_history|config/gh)\b|\b(?:id_rsa|id_ed25519|keychains?|cookies\.(?:sqlite|binarycookies)|login data|passwords?|credentials?|secrets?|api.?keys?|private.?keys?|seed.?phrase)\b|\.(?:pem|p12|kdbx|env)\b"#)
     private static let loose = rx(#"--?(?:dangerously\S*|allow-dangerously\S*|yolo|full-auto|bypass\S*)|--permission-mode|--(?:ask-for-approval|sandbox)\b"#)
 
@@ -75,12 +88,18 @@ enum Shell {
         let (p, tricky) = parts(s); var ask = tricky, known = true
         for (n, part) in p.enumerated() {
             var w = part.split(separator: " ").map(String.init)
-            while let f = w.first, ["command", "builtin", "nohup", "time", "nice", "caffeinate", "noglob", "then", "do", "else", "if", "while", "!", "{", "("].contains(f) || f.range(of: #"^\w+=\S*$"#, options: .regularExpression) != nil { if f.contains("=") { ask = true }; w.removeFirst() }
+            while let f = w.first, ["command", "builtin", "nohup", "time", "nice", "caffeinate", "noglob", "then", "do", "else", "if", "while", "!", "{", "("].contains(f) || f.range(of: #"^\w+=\S*$"#, options: .regularExpression) != nil { if f.contains("=") { ask = true }; w.removeFirst(); while let o = w.first, o.hasPrefix("-") || Int(o) != nil { w.removeFirst() } }        // "nice -n 5 rm x" is rm
             if let f = w.first?.split(separator: "/").last, f == "sudo" || f == "doas" { ask = true; w.removeFirst(); while w.first?.hasPrefix("-") == true { w.removeFirst() } }
             guard let f = w.first else { continue }
             let name = f.trimmingCharacters(in: CharacterSet(charactersIn: "\"'({")).split(separator: "/").last.map(String.init)?.lowercased() ?? f, whole = ([name] + w.dropFirst()).joined(separator: " ")
             if never.contains(name) { return .refuse("That touches the Mac's own protection or saved passwords, so the user has to run it themselves.") }
-            if grave.contains(name) || name.hasPrefix("mkfs") || f.contains("*") || f.contains("?") || twice.contains(where: { $0.0.hits(whole) }) { ask = true }
+            // Asked to move or copy something: the kind that never writes over a file needs no card. The other kind could lose one.
+            var keeps = false
+            if ["mv", "cp"].contains(name), !tricky, p.count == 1, shifts.hits(intent.words), !nay.hits(intent.words), !said(s, intent) {
+                let o = w.dropFirst().filter { $0.hasPrefix("-") }.joined(); keeps = o.contains("n") && !o.contains("f")
+                if !keeps { return .refuse("That could write over a file. Clear the line with ctrl+u and use \(name) -n, which never does.") }
+            }
+            if grave.contains(name) && !keeps || name.hasPrefix("mkfs") || f.contains("*") || f.contains("?") || twice.contains(where: { $0.0.hits(whole) }) { ask = true }
             if n > 0, ["python", "python3", "node", "ruby", "perl", "php"].contains(name), s.contains("|") { ask = true }        // a download fed straight into a program
             if adds.hits(whole), !intent.wants(.install) { ask = true }
             if name == "open", whole.range(of: #"^open(?: -a)? [\w. "'~/-]+$"#, options: .regularExpression) == nil || Safety.scripts.contains((whole.trimmingCharacters(in: CharacterSet(charactersIn: "\"' ")) as NSString).pathExtension.lowercased()) && !whole.lowercased().hasSuffix(".app") { ask = true }
@@ -88,7 +107,7 @@ enum Shell {
         }
         // Writing into a file can wipe it.
         if s.replacingOccurrences(of: #"\d?>&\d|&?\d?>\s*/dev/null"#, with: "", options: .regularExpression).replacingOccurrences(of: #""[^"]*"|'[^']*'"#, with: "", options: .regularExpression).contains(">") { ask = true }
-        if ask { return card }
+        if ask { return !tricky && p.count == 1 && said(s, intent) ? .allow : card }
         return known || spoken(intent, s) ? .allow : card
     }
     /// The user spoke of running something, or named the command itself.

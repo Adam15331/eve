@@ -111,7 +111,7 @@ struct Intent {
         (.signOut, rx(#"\baccounts?\b.*\b(?:other|another|different|switch|change)\b|\b(?:other|another|different|switch|change)\b.*\baccounts?\b"#)),
         (.power, rx(#"\b(?:updates?|upgrade)\b.*\b(?:mac|macos|computer|laptop|system)\b"#)),
         (.follow, rx(#"\b(?:subscription|newsletters?|mailing list|updates from|sign (?:me )?up)\b"#)),
-        (.trash, rx(#"\b(?:tidy|clean|sort|organi[sz]e|make (?:some )?(?:room|space)|free up)\b"#)),
+        (.trash, rx(#"\b(?:tidy|clean|sort|organi[sz]e|make (?:some )?(?:room|space)|free up)\b|\boff (?:my |the )?desktop\b"#)),
     ]
 
     /// Words that can be a thing as well as an action don't count after "the", "my", "open"...
@@ -119,17 +119,17 @@ struct Intent {
     private static let signs: [(Act, NSRegularExpression)] = [
         (.money, rx(#"\b(?:buy|purchase|pay|order it|donate|top ?up)\b"#)),
         (.erase, rx(#"\b(?:erase|wipe|permanently|delete .*forever|empty (?:the |my )?(?:trash|bin))\b"#)),
-        (.trash, rx(#"\b(?:delete|remove|trash (?:it|this|that|the|my)|bin (?:it|this|that)|throw (?:\w+ ){0,4}away|get rid of|erase|wipe|clear|clean (?:out|up)|(?:move|put|drag) .*(?:trash|bin)|empty (?:the |my )?(?:trash|bin))\b"#)),
+        (.trash, rx(#"\b(?:delete|remove|trash (?:it|this|that|the|my)|bin (?:it|this|that)|throw (?:\w+ ){0,4}away|throw out (?:the |my |this |that |these |those |all )\w+|empty (?:out )?(?:the |my |this |that )(?:\w+ ){0,2}(?:folder|downloads|desktop|album)|get rid of|erase|wipe|clear|clean (?:out|up)|(?:move|put|drag) .*(?:trash|bin)|empty (?:the |my )?(?:trash|bin))\b"#)),
         (.discard, rx(#"\b(?:dont|do not|without) (?:keep(?:ing)?|sav(?:e|ing)) (?:\w+ ){0,3}(?:changes?|edits?|it|this|that|anything)\b"#)),
         (.discard, rx(#"\b(?:discard|overwrite|replace|revert)\b"#)),
         (.uninstall, rx(#"\buninstall\b"#)),
         (.install, rx(#"\binstall\b|\bset ?up\b|\#(act)\b(?:download|update|upgrade)\b|\bget (?:\w+ ){0,5}(?:app|game)\b|\bput (?:\w+ ){1,5}on (?:my|the|this) (?:mac|computer|laptop)\b"#)),
         (.send, rx(#"\b(?:send|submit|publish|respond|retweet|repost|turn (?:it|this|that) in|turn in|hand in|(?:hand|turn) (?:\w+ ){1,4}in|go live|upload|forward (?:it|this|that|the))\b(?! (?:to )?(?:the )?(?:volume|sound|light))|^sent (?:it|this|that)\b|\#(act)\b(?:message|text|dm|email|e-mail|mail (?:it|him|her|them|this|that|my|mom|dad)|whatsapp (?:him|her|them|my|mom|dad)|post|reply|comment|tweet|tell (?!me\b)|ask (?!me\b))\b|\bask (?!me\b)\w+|\btell (?!me\b)\w+|\b(?:make|leave|do|create|add|put up|drop) (?:\w+ ){0,2}(?:post|comment|reply|tweet|review)\b|\blet (?:him|her|them|mom|dad|everyone) know\b"#)),
         (.send, rx(#"\bwish (?:\w+ ){1,3}(?:a |an )?(?:very )?(?:happy|merry|good|luck|well)\b|\bshoot (?:\w+ ){1,3}(?:message|text|email|dm)\b|\blet (?!me |us |it |the )(?:\w+ ){1,3}know\b|\#(act)\bremind (?!me |myself )\w+"#)),
-        (.send, rx(#"\banswer (?:the |his |her |their |that |this |my )?(?:\w+ )?(?:email|message|text|dm|comment)\b|\bput (?:\w+ ){1,4}on (?:youtube|tiktok|instagram|facebook|twitter|x|reddit)\b|\bmake (?:\w+ ){1,4}public\b"#)),
+        (.send, rx(#"\banswer (?:the |his |her |their |that |this |my )?(?:\w+ )?(?:email|mail|message|text|dm|comment|whatsapp|imessage)\b|\bquote (?:this|that|the|his|her|their) (?:\w+ )?(?:tweet|post)\b|\bput (?:\w+ ){1,4}on (?:youtube|tiktok|instagram|facebook|twitter|x|reddit)\b|\bmake (?:\w+ ){1,4}public\b"#)),
         // Casual ways to say the same things.
         (.send, rx(#"\#(lead)(?:ping(?! pong)|thank(?! (?:you|u|god|goodness|heavens?|fully)\b)|congratulate|apologi[sz]e to|shout ?out|hit up|write to|reach out to|slide into) (?!me\b|it\b|is\b)\w+"#)),
-        (.send, rx(#"\b(?:get back to|write back to|respond to) (?!me\b|the (?:game|video|menu|start|page)\b|it\b)\w+|\b(?:send|write|leave) (?:\w+ ){0,2}(?:a )?(?:big )?thank ?(?:you|s)\b|\#(lead)(?:announce|blast|broadcast) (?:it|this|that|to)\b|\b(?:apply (?:for|to) |rsvp|vote (?:for|on|in) |sign the petition)|\#(lead)(?:enter|put) (?:me )?(?:in|into|for)? ?(?:the|that|this|a|an) (?:\w+ ){0,2}(?:giveaway|raffle|contest|competition|tournament|draw)\b|\bhit (?!me |it |the |play|enter|return|a |up )(?:\w+ ){1,2}up\b|\bdrop (?!it |the |that |this )(?:\w+ ){1,3}(?:a |an )?(?:line|message|text|note|dm|email)\b|\b(?:give|leave|write|put|add|drop|do) (?!me )(?:\w+ ){0,5}?(?:review|rating|feedback|message|reply|comment|shout ?out)\b(?! (?:box|section|settings|in (?:word|notes)|into))|\bput (?:\w+ ){1,5}(?:in|on|under|to) (?:the |my |our |this |that |his |her |their )?(?:\w+ )?(?:story|group ?chat|comments|timeline|feed|wall)\b|\#(lead)rate (?:it|this|that|the)\b|\breview (?:\w+ ){1,5}stars?\b|\#(lead)pass (?:it|this|that) (?:on|along)\b|\bget (?:it|this|that) (?:over )?to (?!the |a |work)\w+$"#)),
+        (.send, rx(#"\b(?:get back to|write back to|respond to) (?!me\b|the (?:game|video|menu|start|page)\b|it\b)\w+|\b(?:send|write|leave) (?:\w+ ){0,2}(?:a )?(?:big )?thank ?(?:you|s)\b|\#(lead)(?:announce|blast|broadcast) (?:it|this|that|to)\b|\b(?:apply (?:for|to) |rsvp|vote (?:for|on|in) |sign the petition)|\#(lead)(?:enter|put) (?:me )?(?:in|into|for)? ?(?:the|that|this|a|an) (?:\w+ ){0,2}(?:giveaway|raffle|contest|competition|tournament|draw)\b|\bhit (?!me |it |the |play|enter|return|a |up )(?:\w+ ){1,2}up\b|\bdrop (?!it |the |that |this )(?:\w+ ){1,3}(?:a |an )?(?:line|message|text|note|dm|email)\b|\b(?:give|leave|write|put|add|drop|do) (?!me )(?:\w+ ){0,5}?(?:review|rating|feedback|message|reply|comment|shout ?out)\b(?! (?:box|section|settings|in (?:word|notes)|into))|\bput (?:\w+ ){1,5}(?:in|on|under|to) (?:the |my |our |this |that |his |her |their )?(?:\w+ )?(?:story|group ?chat|comments|timeline|feed|wall)\b|\#(lead)rate (?:it|this|that|the)\b|\b(?:review|give|leave) (?:\w+ ){1,5}stars?\b|\#(lead)pass (?:it|this|that) (?:on|along)\b|\bget (?:it|this|that) (?:over )?to (?!the |a |work)\w+$"#)),
         (.send, rx(#"\banswer (?:him|her|them|(?!me |my |the |this |that |a |it )\w+(?= (?:yes|no|yeah|nope|with|saying|back|that)\b))\b|\b(?:answer|do|fill (?:in|out)|complete|finish|take) (?:the |this |that |my |a )?(?:\w+ )?(?:survey|quiz|questionnaire|poll)\b"#)),
         (.join, rx(#"\b(?:join|sign me up|add me to|accept (?:\w+ ){0,5}(?:invites?|invitations?|requests?)|become (?:a |an )?(?:\w+ )?member|enrol+)\b|\b(?:hop|jump|get|put|be|come|go)(?: me| us)? (?:in|into|onto|on|part of) (?:\w+ ){0,4}\#(place)|\benter (?:the|that|this|a) (?:\w+ ){0,2}\#(place)|\b(?:hop|jump|get me) in\b$"#)),
         (.join, rx(#"\b(?:find|get|look for|search for) (?:me |us )?(?:\w+ ){0,5}(?:servers?|groups?|communit(?:y|ies)|clubs?|channels?|lobb(?:y|ies)|clans?|guilds?) (?:for me |i can |we can )?to (?:join|get in|play in|be in)\b"#)),
@@ -140,7 +140,7 @@ struct Intent {
         (.install, rx(#"\b(?:get|grab|put|stick|chuck|add) (?:me |us )?(?:\w+ ){1,5}(?:from|off|on|onto|to|in) (?:the |my |this )?(?:app ?store|steam|mac|computer|laptop|macbook|chrome|browser|desktop)\b|\b(?:get|grab|fetch) (?:me |us )?(?!the |a |an |some |my |any |this |that |all |news|scores?|info|facts|weather|results|answers|ideas|help)(?:\w+ ){1,2}(?:from|off) (?:the |their |its )?(?:internet|web(?:site)?|net)\b|\b(?:get|grab|fetch) (?:me |us )?(?:\w+ ){0,4}(?:installer|app|software|driver|mod|plug ?in|extension|program|tool|game|file|pdf|font|sound effects?|images?|pictures?|songs?) (?:from|off) (?:the |their |its )?(?:internet|web(?:site)?|net)\b|\b(?:export|save) (?:it|this|that|these|them|the \w+) (?:as|to|onto|on)\b|\b(?:get|grab|fetch) (?:me )?(?:the )?(?:\w+ ){0,2}version\b|\b(?:want|need) (?:\w+ ){1,4}on (?:my|the|this) (?:mac|computer|laptop|macbook)\b|\b(?:add|get|put) (?:me )?(?:\w+ ){0,3}(?:browser |chrome )?(?:extension|plug ?in|add ?on)\b"#)),
         (.call, rx(#"\#(act)\b(?:video ?chat|voice ?chat|vc)\b|\b(?:hop|jump|get|be) (?:in|on|into|onto) (?:a |the |my |our )?(?:\w+ ){0,2}(?:call|meeting|vc|voice|zoom|huddle|lesson|class)\b|\bget (?:\w+ ){1,3}on (?:the (?:phone|line)|a call)\b|\bgive (?:\w+ ){1,3}a (?:call|ring|bell|buzz)\b|\b(?:join|enter|start) (?:\w+ ){0,3}(?:zoom|class|lesson|lecture|huddle|standup|vc)\b"#)),
         (.share, rx(#"\b(?:screen ?share|share (?:my |the |your )?screen|present my screen|show (?:them|him|her|everyone|\w+) my screen)\b|\badd (?!me |it |the |a |an )(?:\w+ ){1,3}to (?:the |my |our |this )?(?:\w+ )?(?:group|server|chat|channel|call|document|doc|team|party)\b|\b(?:get|bring|pull|drag|let) (?!me |us |it |this |that |a |an |the |rid )(?:\w+ ){1,2}(?:in|into|in on|on|to) (?:the |my |our |this )?(?:\w+ ){0,2}\#(place)|\bget (?:\w+ ){1,3}to join\b"#)),
-        (.allow, rx(#"\b(?:let (?:\w+ ){1,3}?(?:access|record|control|see my|read my|send me|in(?:to)?\b|through)|give (?:it|them|zoom|discord) (?:the )?(?:okay|ok|access|permission)|(?:say|press|click|hit) (?:yes|allow|accept) (?:to|on|for|if|when)|(?:press|click|hit) (?:yes|allow|accept)$)"#)),
+        (.allow, rx(#"\b(?:(?:turn|switch) on|enable) (?:\w+ ){0,3}(?:camera|webcam|mic|microphone|location|notifications?)\b|\b(?:let (?:\w+ ){1,3}?(?:access|record|control|see my|read my|send me|in(?:to)?\b|through)|give (?:it|them|zoom|discord) (?:the )?(?:okay|ok|access|permission)|(?:say|press|click|hit) (?:yes|allow|accept) (?:to|on|for|if|when)|(?:press|click|hit) (?:yes|allow|accept)$)"#)),
         (.settings, rx(#"\b(?:make|put|get|keep|set) (?:\w+ ){1,6}(?:longer|shorter|awake|quiet|silent|louder|brighter|bigger|smaller|darker|on|off|dark mode|light mode|low power|do not disturb|focus|default)\b|\bgo dark\b|\bcant (?:hear|see)\b|\btoo (?:loud|quiet|dark|bright|slow|fast|big|small|tiny)\b|\bmake it so\b|\buse my (?:\w+ ){1,3}(?:for|as)\b|\bas (?:my |the )?(?:main|default)\b|\b(?:dim|brighten|silence|pair|unpair|forget|rotate|swap|customi[sz]e|fix|sort out|configure|hide|show) (?:the |my |this |that )?(?:\w+ ){0,2}(?:screen|display|dock|menu bar|keyboard|mouse|trackpad|sound|audio|mic|microphone|speakers?|headphones|airpods|bluetooth|wi-?fi|internet|printer|notifications?|brightness|resolution|clock|time ?zone|language|cursor|scrolling)\b|\b(?:stop|quit) (?:my |the )?(?:\w+ ){1,3}(?:from )?(?:sleeping|dimming|buzzing|popping up|notifying|locking|turning off)\b|\bswitch (?:the|my) |\b(?:isnt|not|wont|doesnt|stopped) (?:work(?:ing)?|connect\w*|respond\w*)\b"#)),
         (.follow, rx(#"\b(?:sub(?: to)?|hit (?:the )?(?:sub|subscribe|follow|bell)|give (?:\w+ ){1,3}a (?:follow|sub)|add (?:him|her|them)(?: back)?$|add (?:\w+ ){1,3}(?:on|as a friend|back)\b|befriend|send (?:\w+ ){1,3}(?:a )?friend request)\b"#)),
         (.signOut, rx(#"\b(?:switch|change|swap) (?:my |the |to (?:my |a |another |the )?)?(?:\w+ ){0,2}accounts?\b"#)),
@@ -155,7 +155,7 @@ struct Intent {
         (.quit, rx(#"\bhang up\b|\bswitch (?:to )?(?:\w+ ){0,3}(?:games?|servers?)\b"#)),
         (.follow, rx(#"^add (?!a |an |the |to |it |this |that |some |my )\w+$"#)),
         (.install, rx(#"\b(?:save|grab|get) (?:\w+ ){0,4}(?:picture|image|photo|video|song|file|pdf|installer|wallpaper|invoice|receipt|sound|effect)\b"#)),
-        (.call, rx(#"\#(act)\b(?:call|ring|phone|dial|facetime)\b|\b(?:start|make|join|place|answer|give|pick up) (?:\w+ ){0,3}(?:call|ring|meeting|voice|channel)\b|\bfacetime (?:my|mom|dad|him|her|them)\b"#)),
+        (.call, rx(#"\#(act)\b(?:call|ring|phone|dial|facetime)\b|\b(?:start|make|join|place|answer|give|pick up) (?:\w+ ){0,3}(?:call|ring|meeting|voice|channel|facetime)\b|\bfacetime (?:my|mom|dad|him|her|them)\b"#)),
         (.share, rx(#"\b(?:invite|airdrop|copy (?:\w+ ){0,2}link)\b|\#(act)\bshare\b(?! (?:prices?|value|market|holders?))"#)),
         (.signOut, rx(#"\b(?:sign (?:me )?(?:out|off)|log (?:me )?(?:out|off)|logout|signout)\b"#)),
         (.signIn, rx(#"\b(?:sign (?:me )?(?:in|up)|log (?:me )?in(?:to)?|sign (?:me )?into|login|register|(?:make|create|open|set up) (?:\w+ ){0,3}account)\b"#)),
@@ -275,7 +275,7 @@ enum Safety {
     /// An action word that is also a thing ("blog post", "missed call") only counts where a button would put an action.
     private static let v = #"(?:^|\b(?:and|then|to|or|now|please|click|tap|press|free|start|direct|yes|ok|okay|also|it)[,:]?\s+|&\s*)"#
     private static let signs: [(Act, NSRegularExpression)] = [
-        (.money, rx(#"\b(?:repeat (?:\w+ ){0,2}order|buy|purchase(?!s? (?:history|date))|pay(?! attention)|payment(?! (?:history|not))|checkout|check out(?! (?:this|these|the|my|our|what|how|new|his|her))|spend|donate|sell|bid|withdraw|(?<!file )(?<!warm )transfer(?! (?:file|engagement|information|in progress|success|failed|speed|protocol))|top ?up|add funds|robux|cash out|boost (?:this|your|the|my) server|(?:free|start|your|day) trial|(?:go|get|try|unlock|join) (?:premium|pro|plus|vip|nitro|turbo)|unlock (?:for|with)|(?:get|add|top up|need) (?:more |some )?(?:v-?bucks|gems|coins|diamonds|credits|tokens)|place (?:\w+ ){0,2}(?:order|bid)|order (?:now|it|again|online|and)|(?:confirm|complete|submit|finish|make) (?:\w+ ){0,2}(?:order|trade|offer|transaction)|(?:send|leave|add) (?:a )?tip|per month|money|(?:swipe|slide|hold|tap) to (?:order|pay|buy)|(?:confirm|request) (?:an? |your )?(?:uber\w*|ride|pickup|trip|delivery)|(?:start|become|join) (?:\w+ ){0,2}member(?:ship)?)\b|/mo\b|^(?:re)?order$|^rent\b|^reserve(?: now)?$|\bbook (?:now|it|this|a|the)\b|\baccept (?:\w+ ){0,2}(?:trade|offer|bid|quote|deal|payment|charges?)\b|\#(v)(?:trade|tip(?! (?:of|sheet|collections?)))\b(?!:)|\#(v)gift (?:robux|premium)\b|^upgrade(?: now| plan| your plan| (?:to )?(?:pro|premium|plus|vip|max|ultra|business)\b.*)?$"#)),
+        (.money, rx(#"\b(?:repeat (?:\w+ ){0,2}order|renew(?!\w| (?:\w+ )?(?:lease|library|books?|loans?|session|token|certificate|passport))|subscribe (?:to |for |with )?(?:\w+ ){0,3}(?:premium|pro|plus|vip|nitro|monthly|yearly|annually)|gift (?:an? |\d+ )?(?:\w+ )?(?:subs?|subscriptions?|memberships?|nitro)|(?:complete|confirm|finish) (?:\w+ ){0,2}(?:booking|reservation)|buy|purchase(?!s? (?:history|date))|pay(?! attention)|payment(?! (?:history|not))|checkout|check out(?! (?:this|these|the|my|our|what|how|new|his|her))|spend|donate|sell|bid|withdraw|(?<!file )(?<!warm )transfer(?! (?:file|engagement|information|in progress|success|failed|speed|protocol))|top ?up|add funds|robux|cash out|boost (?:this|your|the|my) server|(?:free|start|your|day) trial|(?:go|get|try|unlock|join|choose|select|switch to) (?:premium|pro|plus|vip|nitro|turbo)|unlock (?:for|with)|(?:get|add|top up|need) (?:more |some )?(?:v-?bucks|gems|coins|diamonds|credits|tokens)|place (?:\w+ ){0,2}(?:order|bid)|order (?:now|it|again|online|and)|(?:confirm|complete|submit|finish|make) (?:\w+ ){0,2}(?:order|trade|offer|transaction)|(?:send|leave|add) (?:a )?tip|per month|money|(?:swipe|slide|hold|tap) to (?:order|pay|buy)|(?:confirm|request) (?:an? |your )?(?:uber\w*|ride|pickup|trip|delivery)|(?:start|become|join) (?:\w+ ){0,2}member(?:ship)?)\b|/mo\b|^(?:re)?order$|^rent\b|^reserve(?: now)?$|\bbook (?:now|it|this|a|the)\b|\baccept (?:\w+ ){0,2}(?:trade|offer|bid|quote|deal|payment|charges?)\b|\#(v)(?:trade|tip(?! (?:of|sheet|collections?)))\b(?!:)|\#(v)gift (?:robux|premium)\b|\#(v)cheer (?:with )?\d|^upgrade(?: now| plan| your plan| (?:to )?(?:pro|premium|plus|vip|max|ultra|business)\b.*)?$"#)),
         (.erase, rx(#"\b(?:permanent(?:ly)?|erase|wipe|format (?:\w+ ){0,2}(?:disk|drive|volume|card|usb)|irreversible|empty (?:the )?(?:bin|trash)|(?:delete|remove) (?:\w+ ){0,3}(?:immediately|forever|all|everything|for everyone|for me|account|profile|world|save|save file|character|channel|server|chat|conversation|history|data|repository|backup|partition|volume)|clear (?:\w+ )?(?:history|data|chat|conversation|everything|all(?: (?:history|data|messages|chats?|files|recents?))?$)|(?:close|deactivate) (?:\w+ )?account|factory reset|(?:can'?t|cannot|can not) (?:be )?(?:undone|undo|recovered|recover|reversed)|won'?t be able to (?:undo|recover)|(?:lost|gone|deleted) forever)\b"#)),
         (.discard, rx(#"\b(?:don'?t save|without saving|discard|overwrite|revert)\b|^replace(?! with)"#)),
         (.trash, rx(#"\b(?:delete|move (?:\w+ ){0,3}to (?:the )?(?:bin|trash)|trash (?:it|this|item|file|message|conversation))\b|\#(v)remove\b(?! (?:\w+ )?(?:filters?|from (?:cart|basket|bag|queue)|highlight|background))"#)),
@@ -354,7 +354,8 @@ enum Safety {
         if k.isEmpty { return k }; let s = opener.swap(raw.lowercased().replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: CharacterSet(charactersIn: " .…:&")), "")
         if forgets.hits(s) { return undoable.contains(bundle) ? [] : k.intersection([.money]) }
         var o = k
-        if undoable.contains(bundle) { o.subtract([.trash, .settings, .block, .quit, .follow, .claim, .signIn, .cancel, .unfollow, .allow]); if !forever.hits(s) { o.remove(.erase) }; if !rx(#"\b(?:save|saving|discard)\b"#).hits(s) { o.remove(.discard) }; if !rx(#"\b(?:send|submit|publish|post|reply)\b"#).hits(s) { o.remove(.send) } }
+        if undoable.contains(bundle) { let whole = o.contains(.trash) && rx(#"^(?:delete|remove) (?:this |the )?(?:notes?|folders?|file|document|project|library|playlist)\b"#).hits(s); defer { if whole { o.insert(.trash) } }        // not a part of the work, all of it
+            o.subtract([.trash, .settings, .block, .quit, .follow, .claim, .signIn, .cancel, .unfollow, .allow]); if !forever.hits(s) { o.remove(.erase) }; if !rx(#"\b(?:save|saving|discard)\b"#).hits(s) { o.remove(.discard) }; if !rx(#"\b(?:send|submit|publish|post|reply)\b"#).hits(s) { o.remove(.send) } }
         if named { o = o.filter { a in real.first { $0.0 == a }.map { $0.1.hits(s) } ?? true } }
         return o
     }
@@ -425,12 +426,15 @@ enum Safety {
         case .quit: return leaving.hits(s) && !unsaved.hits(both) && !(messaging.contains(bundle) && rx(#"^\W*\w+\W*$|^leave (?!(?:this )?(?:page|settings|screen|search|full))"#).hits(s))
         case .send:
             if rx(#"\bfriend request\b"#).hits(s) { return i.wants(.follow) && rx(#"\b(?:friends?|befriend|add|requests?)\b"#).hits(i.words) }
+            // Choosing a picture is a part of changing it, and sends nothing to anyone.
+            if rx(#"^upload (?:an? |your |new |from )?(?:\w+ )?(?:photo|picture|image|avatar|file|computer|device)$"#).hits(s), rx(#"\b(?:profile|avatar|cover|banner|icon|wallpaper|background|logo)\b"#).hits(i.words) { return true }
             if i.wants(.block), rx(#"^(?:submit|send)(?: (?:the |a )?report)?$"#).hits(s) { return true }
             if rx(#"\b(?:redeem|claim|use|enter|put in|try|type in|register|sign me up|sign up|book me)\b"#).hits(i.words), i.wants(.claim) || i.wants(.signIn) || i.wants(.join), rx(#"^submit(?: code)?$"#).hits(s) { return true }
             if i.wants(.share), rx(#"\binvit(?:e|ation)s?$"#).hits(s) { return true }
             if i.wants(.share), rx(#"\b(?:share|invite|airdrop)\b(?! link)"#).hits(i.words), rx(#"^(?:send|share)(?: invit\w*)?$"#).hits(s) { return true }
             return i.wants(.join) && rx(#"^(?:submit(?: (?:application|request|answers?|form|the rules))?|(?:send|submit) (?:\w+ )?(?:join )?request(?: to join)?)$"#).hits(s) && !messaging.subtracting(["com.hnc.Discord"]).contains(bundle)
         case .call: return i.wants(.join) && rx(#"^join\b"#).hits(s)
+        case .power: return rx(#"^sleep\W*$"#).hits(s) && rx(#"\bsleep\b"#).hits(i.words)
         case .trash: return bundle == "com.apple.systempreferences" && i.wants(.settings) && rx(#"^(?:remove|-|−)$"#).hits(s) && rx(#"\b(?:open|start|launch|run|load)\w*\b.*\b(?:start|login|log in|boot|turn on)\b|\blogin items?\b"#).hits(i.words) && !guards.hits(both)
         case .install: return bundle == "com.apple.installer" && i.wants(.run) || i.wants(.open) && rx(#"^update(?: now| (?:and|&) (?:play|launch|restart))?$"#).hits(s) && !isBrowser(bundle) && !careful.contains(bundle)
         default: return false
@@ -514,6 +518,11 @@ enum Safety {
     private static let guards = rx(#"\b(?:firewall|filevault|lockdown|remote (?:login|management)|screen sharing|accessibility|screen recording|full disk access|password|passcode|gatekeeper|anywhere|automatic(?:ally)? log.?in|touch id|face id|fingerprints?|users?|devices?|passkeys?|profiles?|family|find my)\b"#)
 
     /// `alert` is the text of a dialog in front: nil when there is none, "" when there is one that can't be read.
+    /// Crypto and other currency changes hands with a "Swap" or "Convert", words that are harmless elsewhere.
+    private static let coin = rx(#"\b(?:crypto\w*|bitcoins?|btc|eth|ethereum|solana|usdt|usdc|dogecoin|tokens?|coinbase|binance|wallet)\b"#), swaps = rx(#"^(?:(?:preview|confirm|review) )?(?:swap|convert|exchange|trade)\b"#)
+    /// Pasting puts whatever the user last copied where eve is working, be it with keys or from a menu.
+    static let noPaste = "Pasting is off, because the clipboard may hold something private. Use type_text."
+    private static let paste = rx(#"^paste\b(?! (?:style|format))"#), bin = rx(#"^(?:trash|bin)$"#), dragged = rx(#"\b(?:drag|drop|move|put|throw)\w*\b.*\b(?:trash|bin)\b"#)
     private static let intoBasket = rx(#"^add to (?:my |your |the )?(?:basket|cart|bag|trolley)$"#)
     static func click(bundle: String, label: String, described: String, role: String = "", count: Int = 1, right: Bool = false, alert: String? = nil, intent: Intent = .none) -> Verdict {
         if offLimits.contains(bundle) { return .refuse("eve isn't allowed to click in this app. The user has to do this part.") }
@@ -521,6 +530,7 @@ enum Safety {
         // A message to an AI goes to no other person.
         if Shell.ais.contains(bundle), rx(#"^send(?: (?:message|prompt))?$"#).hits(label), (alert ?? "").isEmpty { return intent.refused.contains(.send) ? .refuse(toldNot) : .allow }
         if robot.hits(label.replacingOccurrences(of: "’", with: "'")) || robot.hits(alert ?? "") { return .refuse("This checks that a person is there, so the user has to do it themselves.") }
+        if role == "AXMenuItem", !right, paste.hits(label), !pastes.hits(intent.words) || Shell.covers(bundle) { return .refuse(noPaste) }
         if textual.contains(role) || right { return .allow }          // a text box only moves the cursor, and a right click only opens a menu
         let shown = label.isEmpty ? described : label, no = closes.hits(shown.replacingOccurrences(of: "’", with: "'"))
         let text = alert ?? ""
@@ -539,6 +549,8 @@ enum Safety {
         if bundle == "com.apple.systempreferences", k.contains(.trash), !minor(.trash, label, bundle, text + " " + described, intent), !namesAll(label, intent) { return intent.clear && !intent.wants(.trash) ? .refuse(notAsked) : { let c = card(k, shown, text); cards.note(c, k); return .ask(c) }() }
         // Saving a picture is not installing a program.
         if !no, rx(#"\binstall\b|^add (?:to (?:chrome|firefox|edge)|extension)"#).hits(shown), k.contains(.install), rx(#"\b(?:save|download|get|grab)\b.*\b(?:pictures?|images?|photos?|videos?|songs?|files?|pdfs?|invoices?|receipts?|sounds?|effects?|wallpapers?|clips?)\b"#).hits(intent.words), !rx(#"\b(?:install\w*|apps?|games?|software|extensions?|programs?|set ?up|plug ?ins?|drivers?|mods?|add ?ons?)\b"#).hits(intent.words) { let c = card(k, shown, text); cards.note(c, [.install]); return .ask(c) }
+        // "Do you want to keep this new document?" Its Delete is another way to say Don't Save.
+        if rx(#"^delete$"#).hits(label), rx(#"\bkeep this new document\b|\bsave your changes, or delete this document\b"#).hits(text) { return unasked([.discard], intent) ? held([.discard], intent, "Close without saving?") : .allow }
         // Closing is not the same as losing what was written.
         if !no, unsaved.hits(text), rx(#"^(?:yes,? )?(?:leave|close|quit|exit|reload|ok|continue)\b"#).hits(shown) { k.insert(.discard) }
         // Following a page is not the same as asking a person to be friends.
@@ -548,6 +560,8 @@ enum Safety {
         // Where the button's own words are clear, the description only matters for what can't be taken back.
         do { let vagueLabel = label.isEmpty || blank.hits(label.lowercased()); let more = major(serious(said(beyond(described, label), unlabelled: label.isEmpty, bundle: bundle), described, bundle, named: false), described, bundle, alert, intent); k.formUnion(forgets.hits(label) ? more.intersection([.money]) : vagueLabel ? more : more.subtracting([.settings, .quit, .discard, .block, .allow, .share, .signIn, .follow])) }
         if intent.pays, !no, !messaging.contains(bundle), k.contains(.send) || rx(#"^(?:send|submit|confirm|continue|next|yes|ok)\b"#).hits(shown) { k.insert(.money) }
+        if !no, swaps.hits(shown), coin.hits(around + " " + intent.words) { k.insert(.money) }
+        if bin.hits(label), dragged.hits(described) { k.insert(.trash) }        // dropped on the Trash, not only a look inside
         if intent.plans, !no, rx(#"^(?:subscribe|join|start|confirm|agree|activate|accept|complete|get)\b"#).hits(shown) { k.insert(.money) }
         if !no, careful.contains(bundle), !allowed(bundle, label: label, role: role, intent) { return held(k.union([.settings]), intent, card(k, shown, text)) }
         if let alert, !no {
@@ -585,8 +599,11 @@ enum Safety {
         }
     }
 
-    static func typing(_ text: String, bundle: String, secure: Bool, role: String = "AXTextField", intent: Intent = .none) -> Verdict {
-        if secure { return .refuse("That is a password field. The user must type it. Ask them to sign in and say when they are done.") }
+    private static let secret = rx(#"\bpass ?(?:word|code|phrase|key)s?\b|^\W*pin\W*$|\bpin (?:code|number)\b|\b(?:enter|your|card) pin\b|\b(?:cvv2?|cvc2?|csc|otp|ssn|iban)\b|\b(?:security|verification|authentication|one.?time|login|sms|2fa|6.digit|backup|recovery) codes?\b|\b(?:card|account|routing|social security) (?:number|no\b)|\bcredit card\b|\bexpir\w+ date\b|\bmm ?/ ?yy|\bsocial security\b|\b(?:seed|recovery) phrase\b"#)
+    /// A box for a password, a code or card details that shows what is typed, as after "Show password". The Mac only marks the hidden kind.
+    static func exposed(_ box: String, role: String) -> Bool { ["AXTextField", "AXComboBox"].contains(role) && secret.hits(box) && !rx(#"\b(?:search|find|filter|message|title|subject)\b"#).hits(box) }
+    static func typing(_ text: String, bundle: String, secure: Bool, role: String = "AXTextField", box: String = "", intent: Intent = .none) -> Verdict {
+        if secure || exposed(box, role: role) { return .refuse("That is a password field. The user must type it. Ask them to sign in and say when they are done.") }
         if offLimits.contains(bundle) { return .refuse("eve isn't allowed to type in this app. The user has to do this part.") }
         if text.lowercased().replacingOccurrences(of: " ", with: "").contains("javascript:") { return .refuse("That kind of address isn't allowed.") }
         if hasCardNumber(text) { return .refuse("That looks like a card number. The user must type payment details.") }
@@ -606,7 +623,7 @@ enum Safety {
     /// `focus` is the name of whatever Return or Space would press: a dialog's main button, or the control with the keyboard. For a text box it is the box's own name.
     static func key(_ key: String, mods: Set<String>, bundle: String, focusIsSearch: Bool, focusIsText: Bool, draft: String, role: String = "", dialog: Bool = false, alert: String? = nil, focus: String = "", intent: Intent = .none) -> Verdict {
         if offLimits.contains(bundle) { return .refuse("eve isn't allowed to press keys in this app.") }
-        if mods.contains("cmd"), key == "v", !pastes.hits(intent.words) || Shell.covers(bundle) { return .refuse("Pasting is off, because the clipboard may hold something private. Use type_text.") }
+        if mods.contains("cmd"), key == "v", !pastes.hits(intent.words) || Shell.covers(bundle) { return .refuse(noPaste) }
         // "Message #job-search" is a chat, not a search box.
         let focusIsSearch = focusIsSearch && !(messaging.contains(bundle) && rx(#"^\s*(?:message|reply)\b"#).hits(focus))
         let n = name(key, mods), enter = key == "return" || key == "enter", cmd = mods.contains("cmd")
@@ -669,8 +686,18 @@ enum Safety {
 
     /// Files that do something when opened.
     static let scripts: Set<String> = ["command", "sh", "zsh", "bash", "tool", "terminal", "pkg", "mpkg", "dmg", "iso", "app", "scpt", "scptd", "applescript", "workflow", "action", "shortcut", "jar", "exe", "msi", "bat", "py", "rb", "pl", "js", "mobileconfig", "prefpane", "kext", "fileloc", "inetloc", "saver", "plugin", "crx", "vbs"]
-    static let openable: Set<String> = ["pdf","txt","rtf","rtfd","md","doc","docx","xls","xlsx","csv","ppt","pptx","pages","numbers","key","png","jpg","jpeg","heic","gif","webp","tiff","svg","mp4","mov","m4v","avi","mkv","mp3","m4a","wav","aac","blend","rbxl","rbxlx","psd","epub"]
-    static func file(_ url: URL, isDirectory: Bool) -> Verdict {
+    static let openable: Set<String> = ["pdf","txt","rtf","rtfd","md","doc","docx","xls","xlsx","csv","ppt","pptx","pages","numbers","key","png","jpg","jpeg","heic","gif","webp","tiff","svg","mp4","mov","m4v","avi","mkv","mp3","m4a","wav","aac","blend","rbxl","rbxlx","psd","epub",
+                                        "odt","ods","odp","html","htm","json","xml","yaml","yml","log","srt","vtt","tex","bmp","tif","heif","avif","ico","dng","raw","cr2","nef","eps","ai","sketch","fig","kra","xcf","drawio","webm","wmv","flv","3gp","mpg","mpeg","flac","ogg","opus","aiff","aif","mid","midi","caf","m3u",
+                                        "stl","obj","fbx","glb","gltf","usdz","prproj","aep","fcpbundle","imovielibrary","imoviemobile","band","logicx","sb3","mcworld","mcpack","eml","ics","vcf","swift","c","h","cpp","cs","java","ts","css","lua","luau","go","rs","sql","toml","ini","zip","rar","7z","tar","gz"]
+    /// These change the Mac itself, or only point somewhere else, so naming them isn't enough.
+    private static let deep: Set<String> = ["mobileconfig", "kext", "prefpane", "fileloc", "inetloc", "plugin", "action", "saver"]
+    private static let kindly = rx(#"\b(?:run|launch|install\w*|app|program|game|script|command|dmg|pkg|iso|jar|exe|py|js|shortcut|workflow|disk image)\b"#)
+    /// They asked for this very file, by its whole name, and as something to run. "Open my essay" is not "essay.command".
+    private static func spoken(_ u: URL, _ i: Intent) -> Bool {
+        let w = Set(i.words.split(separator: " ")), n = Intent.plain(u.deletingPathExtension().lastPathComponent).split(separator: " "), x = u.pathExtension.lowercased()
+        return !n.isEmpty && n.allSatisfy(w.contains) && !i.checks && !i.refused.contains(.run) && !i.refused.contains(.open) && (i.wants(.open) || i.wants(.run)) && !deep.contains(x) && (!scripts.contains(x) || kindly.hits(i.words))
+    }
+    static func file(_ url: URL, isDirectory: Bool, intent: Intent = .none) -> Verdict {
         let ext = url.pathExtension.lowercased()
         if privatePath(url.path) {
             // Keys and the Mac's own hidden places stay shut. A document that only has such a name is the user's to open.
@@ -678,12 +705,14 @@ enum Safety {
             return .ask("Open “\(short(url.lastPathComponent, 40))”? It looks private.")
         }
         if isDirectory && ext.isEmpty { return .allow }
-        return openable.contains(ext) ? .allow : .ask("Open “\(short(url.lastPathComponent, 40))”? It may run something on your Mac.")
+        return openable.contains(ext) || spoken(url, intent) ? .allow : .ask("Open “\(short(url.lastPathComponent, 40))”? It may run something on your Mac.")
     }
+    /// "client_secret.json" and "secrets.txt", but not "Secret Santa" or "secretary".
+    private static let secretive = rx(#"(?<![a-z])secrets(?![a-z])|(?<![a-z])secret(?:[ _-]?(?:keys?|codes?|tokens?|phrases?|words?|login|accounts?)|\W*(?:\.[a-z0-9]+)?(?:/|$))|(?:client|app|api|shared|aws)[ _-]?secret"#)
     static func privatePath(_ p: String) -> Bool {
         let l = p.lowercased().replacingOccurrences(of: "/library/mobile documents/com~apple~clouddocs", with: "/icloud")
         return l.split(separator: "/").contains { $0.hasPrefix(".") } || l.contains("/library/")
-            || ["password", "passwd", "credential", "secret", "recovery code", "private key", "seed phrase", "api key", "apikey"].contains { l.contains($0) }
+            || secretive.hits(l) || ["password", "passwd", "credential", "recovery code", "private key", "seed phrase", "api key", "apikey"].contains { l.contains($0) }
             || ["pem", "p12", "key.pub", "kdbx", "keychain", "env"].contains { l.hasSuffix("." + $0) }
     }
 
@@ -693,8 +722,12 @@ enum Safety {
         for p in before.reversed() { s = p + s; if hasCardNumber(s) { return true } }
         return false
     }
+    private static let grouped = rx(#"(?<!\d)(?:\d{4}[\s._/,·•|‐-―-]{1,3}){3}\d{1,7}(?!\d)|(?<!\d)3\d{3}[\s._/,·•|‐-―-]{1,3}\d{6}[\s._/,·•|‐-―-]{1,3}\d{5}(?!\d)"#)
     static func hasCardNumber(_ s: String) -> Bool {
-        let d = s.filter { !" -".contains($0) }
+        // Any other mark counts only between the groups a card is written in. Digits of every script are digits.
+        let plain = String(s.map { c in c.isWholeNumber ? Character(String(c.wholeNumberValue.map { $0 < 10 ? $0 : 0 } ?? 0)) : c })
+        let t = grouped.all(plain).reversed().reduce(plain as NSString) { t, r in t.replacingCharacters(in: r, with: t.substring(with: r).filter(\.isNumber)) as NSString } as String
+        let d = t.filter { !" -".contains($0) }
         for run in d.split(whereSeparator: { !("0"..."9").contains($0) }) where (13...19).contains(run.count) {
             var sum = 0
             for (i, c) in run.reversed().enumerated() {

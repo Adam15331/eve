@@ -154,7 +154,7 @@ enum PhonePage {
       });
 
       (async () => {
-        const code = location.hash.slice(1);
+        const code = location.hash.slice(1).split('.')[0];
         history.replaceState(null, '', '/');       // the code leaves the address bar and the history
         try {
           if (!code) {

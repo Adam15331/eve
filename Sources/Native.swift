@@ -52,43 +52,59 @@ enum Native {
 
     // MARK: Files
     static var home = NSHomeDirectory()
+    private static let mains: Set<String> = ["desktop", "documents", "downloads", "movies", "music", "pictures", "public", "library", "applications", "sites", "icloud drive"]
     /// A place in the user's own folders that Eve may tidy in. Nothing hidden, nothing private, and never a whole main folder.
     static func place(_ s: String, main: Bool = false) throws -> URL {
         var p = s.trimmingCharacters(in: .whitespaces); if p.hasPrefix("~") { p = home + p.dropFirst() } else if !p.hasPrefix("/") { p = home + "/" + p }
         let u = URL(fileURLWithPath: p).standardizedFileURL, real = u.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(u.lastPathComponent), h = URL(fileURLWithPath: home).resolvingSymlinksInPath().path
         guard real.path.hasPrefix(h + "/") else { throw Fail("Only files in the user's own folders.") }
         let rest = String(real.path.dropFirst(h.count)); if Safety.privatePath(rest) { throw Fail("That looks private.") }
-        if !main, rest.split(separator: "/").count < 2 { throw Fail("That is one of the Mac's main folders. Leave it where it is.") }
+        if !main, rest.split(separator: "/").count < 2, mains.contains(rest.dropFirst().lowercased()) { throw Fail("That is one of the Mac's main folders. Leave it where it is.") }
         return real
     }
-    private static let tidies = try! NSRegularExpression(pattern: #"\b(?:renam\w*|mov\w*|put|cop(?:y|ies)|duplicat\w*|folders?|organi[sz]\w*|tid(?:y|ied)|sort\w*|clean\w*|call(?:ed)?|name[ds]?|files?|store|save|back ?up|group|drag)\b"#, options: .caseInsensitive)
-    static func asked(_ request: String) -> Bool { tidies.firstMatch(in: request, range: NSRange(request.startIndex..., in: request)) != nil }
+    private static let tidies = try! NSRegularExpression(pattern: #"\b(?:renam\w*|mov(?:e|ing)|cop(?:y|ies)|duplicat\w*|folders?|organi[sz]\w*|tid(?:y|ied)|sort\w*|clean\w*|files?|back ?up|group|drag)\b"#, options: .caseInsensitive)
+    private static func rx(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p, options: .caseInsensitive) }
+    /// These could be about anything, so they need a file, a folder or "it" as well.
+    private static let shifts = rx(#"\b(?:put|call|save|change|switch|set|take|get|give|make|send|bring|stick|drop|throw|toss|shove|stuff|chuck|dump|slide|pop|transfer|archive|file|store)\b"#)
+    private static let things = rx(#"\b(?:it|this|that|these|those|them|everything|director(?:y|ies)|documents?|essays?|homework|photos?|pictures?|images?|videos?|clips?|songs?|pdfs?|screenshots?|recordings?|spreadsheets?|slides|desktop|downloads?|movies|usb|drive|backup)\b"#)
+    static func asked(_ request: String, _ paths: [String] = []) -> Bool {
+        func hit(_ r: NSRegularExpression) -> Bool { r.firstMatch(in: request, range: NSRange(request.startIndex..., in: request)) != nil }
+        let i = Intent(request); return hit(tidies) || hit(shifts) && (hit(things) || paths.contains { !$0.isEmpty && i.names(($0 as NSString).lastPathComponent) })
+    }
     /// Renames, moves, copies or makes a folder. Nothing is ever replaced.
     static func file(_ op: String, _ path: String, _ to: String) throws -> String {
         let fm = FileManager.default
         if op == "new_folder" {
-            let u = try place(path); if fm.fileExists(atPath: u.path) { throw Fail("\"\(u.lastPathComponent)\" is there already.") }
+            let u = try place(path, main: true); if fm.fileExists(atPath: u.path) { throw Fail("\"\(u.lastPathComponent)\" is there already.") }
             try fm.createDirectory(at: u, withIntermediateDirectories: true); return "Made the folder \"\(u.lastPathComponent)\"."
         }
         let a = try place(path); guard fm.fileExists(atPath: a.path) else { throw Fail("\"\(a.lastPathComponent)\" isn't there. Use find_files to get its path.") }
         var b: URL
         switch op {
         case "rename":
-            guard !to.contains("/"), !to.contains(":"), !to.isEmpty, !to.hasPrefix(".") else { throw Fail("Give only the new name in 'to'.") }
+            guard !to.contains("/"), !to.contains(":"), !to.isEmpty, !to.hasPrefix(".") else { throw Fail(to.contains("/") || to.contains(":") ? "Give only the new name in 'to'. A name can't have / or : in it, so use - instead." : "Give only the new name in 'to'.") }
             b = a.deletingLastPathComponent().appendingPathComponent(to)
             // The kind of file stays as it is, whatever the new name says.
             var d: ObjCBool = false; fm.fileExists(atPath: a.path, isDirectory: &d); if !a.pathExtension.isEmpty, !d.boolValue, b.pathExtension.lowercased() != a.pathExtension.lowercased() { b = b.appendingPathExtension(a.pathExtension) }
         case "move", "copy":
-            b = try place(to, main: true); var d: ObjCBool = false
-            if fm.fileExists(atPath: b.path, isDirectory: &d), d.boolValue { b.appendPathComponent(a.lastPathComponent) }
+            b = try place(to, main: true); var d: ObjCBool = false, from: ObjCBool = false; fm.fileExists(atPath: a.path, isDirectory: &from)
+            if fm.fileExists(atPath: b.path, isDirectory: &d), d.boolValue, b.path != a.path { b.appendPathComponent(a.lastPathComponent) }
+            else if !d.boolValue, to.hasSuffix("/") || !from.boolValue && !a.pathExtension.isEmpty && b.pathExtension.isEmpty { throw Fail("There is no folder \"\(b.lastPathComponent)\". Find the right one, or make it first with new_folder.") }        // or the file would take the folder's name
+            else if !from.boolValue, !a.pathExtension.isEmpty, b.pathExtension.lowercased() != a.pathExtension.lowercased() { b = b.appendingPathExtension(a.pathExtension) }
+            // A copy beside the original gets a name of its own, as in Finder.
+            if op == "copy", b.path == a.path {
+                let x = from.boolValue ? "" : a.pathExtension, s = x.isEmpty ? a.lastPathComponent : a.deletingPathExtension().lastPathComponent; var n = 1
+                repeat { b = a.deletingLastPathComponent().appendingPathComponent(s + " copy" + (n > 1 ? " \(n)" : "") + (x.isEmpty ? "" : "." + x)); n += 1 } while fm.fileExists(atPath: b.path)
+            }
             guard fm.fileExists(atPath: b.deletingLastPathComponent().path) else { throw Fail("There is no folder \"\(b.deletingLastPathComponent().lastPathComponent)\". Make it first.") }
         default: throw Fail("Use rename, move, copy or new_folder.")
         }
         _ = try place(b.path)
         let same = a.path.lowercased() == b.path.lowercased() && op == "rename"        // only capitals change
         if fm.fileExists(atPath: b.path), !same { throw Fail("\"\(b.lastPathComponent)\" is there already, and nothing is replaced.") }
-        if op == "copy" { try fm.copyItem(at: a, to: b); return "Copied it to \"\(b.deletingLastPathComponent().lastPathComponent)\"." }
-        try fm.moveItem(at: a, to: b); return op == "rename" ? "Renamed it to \"\(b.lastPathComponent)\"." : "Moved it to \"\(b.deletingLastPathComponent().lastPathComponent)\"."
+        let named = b.lastPathComponent == a.lastPathComponent ? "." : ", as \"\(b.lastPathComponent)\"."
+        if op == "copy" { try fm.copyItem(at: a, to: b); return "Copied it to \"\(b.deletingLastPathComponent().lastPathComponent)\"" + named }
+        try fm.moveItem(at: a, to: b); return op == "rename" ? "Renamed it to \"\(b.lastPathComponent)\"." : "Moved it to \"\(b.deletingLastPathComponent().lastPathComponent)\"" + named
     }
 
     // MARK: Reminders and calendar
@@ -123,12 +139,17 @@ enum Native {
     }
     // MARK: Apps that take orders
     /// The words are handed over apart from the order, so nothing in them can be taken for one.
-    static func tell(_ lines: [String], _ words: [String], app: String) throws {
+    static func tell(_ lines: [String], _ words: [String], app: String, stop: () -> Bool = { false }) throws {
         #if TESTING
         if let fake { return fake("tell \(app) \(words.joined(separator: "|"))") }
         #endif
         let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = lines.flatMap { ["-e", $0] } + ["--"] + words; p.standardOutput = o; p.standardError = o
-        try p.run(); let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        try p.run(); let end = Date().addingTimeInterval(60)
+        while p.isRunning {        // the app may be busy, or macOS may be asking the user something. Stop still works.
+            if stop() { p.terminate(); throw Fail(Tools.halted) }; if Date() > end { p.terminate(); throw Fail("\(app) didn't answer. Do it by clicking.") }
+            usleep(15_000)
+        }
+        let d = o.fileHandleForReading.readDataToEndOfFile()
         if p.terminationStatus != 0 { throw Fail(String(decoding: d, as: UTF8.self).contains("-1743") ? "eve isn't allowed to control \(app). The user can allow it in System Settings, under Privacy, Automation. Otherwise do it by clicking." : "\(app) didn't take that. Do it by clicking.") }
     }
     static func escape(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
@@ -142,21 +163,21 @@ extension Tools {
         var said: String
         switch name {
         case "remind":
-            let t = try str(a, "text"), w = try when("when"); if let w, !w.day, w.date < Date() { throw Fail("That time has passed. It is now \(Native.said(Date(), day: false)).") }
+            let t = try str(a, "text"), w = try when("when"); if let w, w.date < (w.day ? Calendar.current.startOfDay(for: Date()) : Date()) { throw Fail("That time has passed. It is now \(Native.said(Date(), day: false)).") }
             note("Adding a reminder"); try await Native.remind(t, w); said = "Added the reminder" + (w.map { " for " + Native.said($0.date, day: $0.day) } ?? "") + "."; receipt = "Reminder: \(Safety.short(t, 40))" + (w.map { ", " + Native.said($0.date, day: $0.day) } ?? "")
         case "event":
             guard let w = try when("when") else { throw Fail("Give 'when', like 2026-12-28T17:00.") }; let u = try when("until"); if let u, u.date < w.date { throw Fail("It ends before it starts.") }
             note("Adding it to the calendar"); try await Native.event(try str(a, "text"), w, u?.date); said = "Added to the calendar for \(Native.said(w.date, day: w.day))."; receipt = "Calendar: \(Safety.short(try str(a, "text"), 40)), \(Native.said(w.date, day: w.day))"
         case "note":
             note("Making a note"); let t = try str(a, "text"); if Safety.hasCardNumber(t) { throw Fail("That looks like a card number. The user must write that down.") }
-            try Native.tell(["on run argv", "tell application \"Notes\"", "set n to make new note with properties {body:item 1 of argv}", "show n", "activate", "end tell", "end run"], [Native.html(t)], app: "Notes"); said = "Made the note."
+            try Native.tell(["on run argv", "tell application \"Notes\"", "set n to make new note with properties {body:item 1 of argv}", "show n", "activate", "end tell", "end run"], [Native.html(t)], app: "Notes", stop: { self.stopped }); said = "Made the note."
         case "appearance":
             let d = try str(a, "to").lowercased(); guard ["dark", "light"].contains(d) else { throw Fail("Use dark or light.") }
-            note("Switching to \(d) mode"); if !Native.shade(d == "dark") { try Native.tell(["on run argv", "tell application \"System Events\" to tell appearance preferences to set dark mode to (item 1 of argv is \"dark\")", "end run"], [d], app: "System Events") }; said = "The Mac is in \(d) mode."
+            note("Switching to \(d) mode"); if !Native.shade(d == "dark") { try Native.tell(["on run argv", "tell application \"System Events\" to tell appearance preferences to set dark mode to (item 1 of argv is \"dark\")", "end run"], [d], app: "System Events", stop: { self.stopped }) }; said = "The Mac is in \(d) mode."
             if Tools.instant { return Done(said) }        // nobody needs the screen
         case "file":
             let op = try str(a, "op"), p = try str(a, "path"), to = a["to"] as? String ?? ""
-            if !Native.asked(request) { try await passes(.ask("\(op == "new_folder" ? "Make the folder" : op.capitalized) “\(Safety.short((p as NSString).lastPathComponent, 40))”?")) }
+            if !Native.asked(request, [p, to]) { try await passes(.ask("\(op == "new_folder" ? "Make the folder" : op.capitalized) “\(Safety.short((p as NSString).lastPathComponent, 40))”?")) }
             note(op == "copy" ? "Copying a file" : op == "new_folder" ? "Making a folder" : "Moving a file"); do { said = try Native.file(op, p, to) } catch let f as Fail { throw f } catch { throw Fail("The Mac didn't allow that: \(Safety.short(error.localizedDescription, 80))") }
         case "video": said = try await video(a)
         default: throw Fail("No such tool.")

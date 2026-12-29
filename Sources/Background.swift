@@ -392,6 +392,8 @@ extension Tools {
         case "press_key": return try await keyBehind(b, a, hint)
         case "scroll": return try await scrollBehind(b, a)
         case "read_screen", "screenshot", "click", "wait": return nil
+        case "menu" where ["copy", "cut"].contains(Native.parts(a["label"] as? String ?? "").last?.split(separator: " ").first ?? ""): throw Fail("Copying would replace what the user has copied. Read it on the screen and type it instead.")
+        case "menu": try await b.turn(self); if try b.focus() == nil, !b.aimed() { throw b.over() }; b.acting(3); return nil        // chosen by asking the app, with no mouse
         default: throw b.over()        // a drag, an arrow on the screen, Finder's own window
         }
     }
@@ -411,7 +413,7 @@ extension Tools {
         default:
             let u = URL(fileURLWithPath: (try str(a, "path") as NSString).expandingTildeInPath).resolvingSymlinksInPath(); var dir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: u.path, isDirectory: &dir) else { throw Fail("That file isn't there.") }
-            try await passes(Safety.file(u, isDirectory: dir.boolValue))
+            try await passes(Safety.file(u, isDirectory: dir.boolValue, intent: intent))
             guard let x = NSWorkspace.shared.urlForApplication(toOpen: u) else { throw Fail("Nothing here opens that file.") }
             (app, title, doc, say) = (x, Back.called(x), u, "Opened \(u.lastPathComponent).")
         }

@@ -24,9 +24,10 @@ enum Edits {
     static func film(_ p: String) -> Bool { films.contains((p as NSString).pathExtension.lowercased()) }
     /// 12.5, "12.5", "0:12" and "1:02:03".
     static func secs(_ v: Any?) -> Double? {
-        if let d = v as? Double { return d >= 0 && d.isFinite ? d : nil }; if let n = v as? NSNumber { return n.doubleValue >= 0 ? n.doubleValue : nil }
+        func ok(_ d: Double) -> Double? { d >= 0 && d < 1e6 ? d : nil }
+        if let d = v as? Double { return ok(d) }; if let n = v as? NSNumber { return ok(n.doubleValue) }
         guard let s = v as? String, !s.isEmpty else { return nil }; let p = s.split(separator: ":", omittingEmptySubsequences: false).map { Double($0.trimmingCharacters(in: .whitespaces)) }
-        guard p.count < 4, !p.contains(nil), !p.contains(where: { $0! < 0 }) else { return nil }; return p.reduce(0) { $0 * 60 + $1! }
+        guard p.count < 4, !p.contains(nil), !p.contains(where: { $0! < 0 }) else { return nil }; return ok(p.reduce(0) { $0 * 60 + $1! })
     }
     /// -2 is two seconds before the end.
     static func back(_ v: Any?, _ long: Double) -> Double? {
@@ -36,8 +37,9 @@ enum Edits {
     /// A file given by name alone, the way people say it: "talk", "my clips folder". The same folder comes first, then the rest of the user's files. Never guesses between two.
     static func seek(_ said: String, _ kinds: Set<String>, near: String?, folders: Bool = false) throws -> String {
         let s = said.trimmingCharacters(in: .whitespaces); if s.contains("/") || s.hasPrefix("~") { return s }
-        let ext = (s as NSString).pathExtension.lowercased(), stem = Match.plain(kinds.contains(ext) ? (s as NSString).deletingPathExtension : s); guard !stem.isEmpty else { throw Fail("Which file?") }
-        func ok(_ p: String) -> Bool { let e = (p as NSString).pathExtension.lowercased(); return kinds.contains(e) ? Match.plain(((p as NSString).lastPathComponent as NSString).deletingPathExtension) == stem && (!kinds.contains(ext) || e == ext) : folders && e.isEmpty && Match.plain((p as NSString).lastPathComponent) == stem }
+        func flat(_ n: String) -> String { let p = Match.plain(n); return p.isEmpty ? n.trimmingCharacters(in: .whitespaces).lowercased() : p }        // a name can be only an emoji
+        let ext = (s as NSString).pathExtension.lowercased(), stem = flat(kinds.contains(ext) ? (s as NSString).deletingPathExtension : s); guard !stem.isEmpty else { throw Fail("Which file?") }
+        func ok(_ p: String) -> Bool { let e = (p as NSString).pathExtension.lowercased(); return kinds.contains(e) ? flat(((p as NSString).lastPathComponent as NSString).deletingPathExtension) == stem && (!kinds.contains(ext) || e == ext) : folders && e.isEmpty && flat((p as NSString).lastPathComponent) == stem }
         if let near, let h = try? FileManager.default.contentsOfDirectory(atPath: near).map({ near + "/" + $0 }).filter({ ok($0) && kinds.contains(($0 as NSString).pathExtension.lowercased()) }), h.count == 1 { return h[0] }
         var all: [String]
         func look(_ w: String) -> [String] {
@@ -59,8 +61,10 @@ enum Edits {
     }
     /// Beside the first clip, under a name nothing has yet.
     static func out(_ c: Cut, name: String?) -> URL {
-        let f = URL(fileURLWithPath: c.pieces[0].file); var n = (name ?? "").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").trimmingCharacters(in: .whitespaces); if n.lowercased().hasSuffix(".mp4") { n = String(n.dropLast(4)) }
-        while n.hasPrefix(".") { n.removeFirst() }; if n.isEmpty { n = f.deletingPathExtension().lastPathComponent + " edited" }
+        let f = URL(fileURLWithPath: c.pieces[0].file); var n = (name ?? "").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces); if n.lowercased().hasSuffix(".mp4") { n = String(n.dropLast(4)) }
+        // A name can be 255 bytes at most, and it is too late to find that out once the video has been made.
+        func fit(_ s: String, _ most: Int) -> String { var s = s; while s.utf8.count > most { s.removeLast() }; return s.trimmingCharacters(in: .whitespaces) }
+        while n.hasPrefix(".") { n.removeFirst() }; n = fit(n, 230); if n.isEmpty { n = fit(f.deletingPathExtension().lastPathComponent, 220) + " edited" }
         var u = f.deletingLastPathComponent().appendingPathComponent(n + ".mp4"), k = 2; while FileManager.default.fileExists(atPath: u.path) { u = f.deletingLastPathComponent().appendingPathComponent("\(n) \(k).mp4"); k += 1 }; return u
     }
     /// The video open in the front window, if its app says so.
@@ -77,7 +81,8 @@ enum Edits {
     /// Makes one change. Returns what it did, in a few words.
     static func apply(_ e: [String: Any], to c: inout Cut, sound: (Cut) async throws -> [String: [Float]]) async throws -> String {
         let op = (e["op"] as? String ?? "").lowercased(), long = c.length, a = secs(e["from"]) ?? back(e["from"], long), b = secs(e["to"]) ?? back(e["to"], long)
-        func span() throws -> (Double, Double) { let x = a ?? 0, y = min(b ?? long, long); guard y > x else { throw Fail("From \(Cut.clock(x)) to \(Cut.clock(b ?? long)) isn't in the video, which is \(Cut.clock(long)) long.") }; return (x, y) }
+        // A time that can't be read must never quietly mean "from the start" or "to the end".
+        func span() throws -> (Double, Double) { for (k, t) in [("from", a), ("to", b)] where t == nil { if let v = e[k], !(v is NSNull) { throw Fail("'\(k)' is \"\(Safety.short("\(v)", 20))\", which isn't a time. Use seconds or m:ss, or leave it out for the very start or end.") } }; let x = a ?? 0, y = min(b ?? long, long); guard y > x else { throw Fail("From \(Cut.clock(x)) to \(Cut.clock(b ?? long)) isn't in the video, which is \(Cut.clock(long)) long.") }; return (x, y) }
         func file(_ kinds: Set<String>, _ what: String) throws -> String { let u = try Native.place(try seek(try need("path", what), kinds, near: c.pieces.first.map { ($0.file as NSString).deletingLastPathComponent })); guard kinds.contains(u.pathExtension.lowercased()), FileManager.default.fileExists(atPath: u.path) else { throw Fail("\"\(u.lastPathComponent)\" isn't \(what). Use find_files to get its path.") }; return u.path }
         func need(_ k: String, _ what: String) throws -> String { guard let s = e[k] as? String, !s.isEmpty else { throw Fail("\(op) needs '\(k)': \(what).") }; return s }
         // A clip keeps its number even after pieces have been cut out of it.
@@ -94,7 +99,7 @@ enum Edits {
             for x in q.reversed() { c.cut(x.0, x.1) }; return "took out \(q.count) quiet part\(q.count == 1 ? "" : "s"), \(Cut.clock(long - c.length)) in all"
         case "shorten":
             guard let w = secs(e["seconds"]), w >= 1 else { throw Fail("shorten needs 'seconds'.") }; guard w < long - 0.05 else { return "it is only \(Cut.clock(long)), so nothing was cut to length" }
-            c.shorten(w, try await sound(c)); return "cut it down to \(Cut.clock(c.length))"
+            let had = c.titles.count; c.shorten(w, try await sound(c)); let gone = had - c.titles.count; return "cut it down to \(Cut.clock(c.length))" + (gone > 0 ? ", with no room for \(gone) of the titles" : "")
         case "captions": c.captions = e["on"] as? Bool ?? true; return c.captions ? "added captions" : "took the captions off"
         case "music": if e["on"] as? Bool == false { c.music = nil; return "took the music off" }; c.music = try file(songs, "a music file"); c.musicVolume = secs(e["by"]).map { min(1.5, $0) }; return "added the music"
         case "shape": let s = (e["to"] as? String ?? "").replacingOccurrences(of: "x", with: ":"); guard Cut.shapes[s] != nil else { throw Fail("shape needs 'to': 9:16, 16:9, 1:1 or 4:5.") }; c.shape = s; return "made it \(s)"
@@ -114,7 +119,9 @@ enum Edits {
         }
     }
     static func length(_ p: String) async throws -> Double {
-        let a = AVURLAsset(url: URL(fileURLWithPath: p)); guard let d = try? await a.load(.duration).seconds, d.isFinite, d > 0.05, (try? await a.loadTracks(withMediaType: .video).first) != nil else { throw Fail("\"\((p as NSString).lastPathComponent)\" isn't a video this Mac can edit.") }; return d
+        let a = AVURLAsset(url: URL(fileURLWithPath: p)); guard let d = try? await a.load(.duration).seconds, d.isFinite, d > 0.05, let v = try? await a.loadTracks(withMediaType: .video).first else { throw Fail("\"\((p as NSString).lastPathComponent)\" isn't a video this Mac can edit.") }
+        // Sound can go on after the picture has ended. Only the picture's length can be edited.
+        if let r = try? await v.load(.timeRange), r.end.seconds > 0.05, r.end.seconds < d { return r.end.seconds }; return d
     }
 
     /// What Claude is told about the editor in front. Its own keys are surer than its buttons.

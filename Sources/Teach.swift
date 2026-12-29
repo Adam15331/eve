@@ -51,15 +51,16 @@ final class Teach: ObservableObject {
     /// The end of the job, a name for it, or both.
     static func end(_ raw: String) -> (over: Bool, name: String?)? {
         if overs.contains(bare(raw)) { return (true, nil) }
-        guard let g = Taught.take(names, Direct.trim(raw)), let n = tidy(g[2]) else { return nil }
-        let head = bare(g[1]); return head.isEmpty ? (false, n) : overs.contains(head) ? (true, n) : nil
+        guard let g = Taught.take(names, Direct.trim(raw)) else { return nil }; let head = bare(g[1])
+        guard let n = tidy(g[2]) else { return overs.contains(head) ? (true, nil) : nil }        // over, though that can't be the name
+        return head.isEmpty ? (false, n) : overs.contains(head) ? (true, n) : nil
     }
     /// A name as it should be kept. Nil if it isn't one.
     static func tidy(_ s: String) -> String? {
         var w = Direct.trim(s).trimmingCharacters(in: CharacterSet(charactersIn: "\"“”'")).split(whereSeparator: \.isWhitespace).map(String.init)
         while w.count > 1, let f = w.first?.lowercased(), ["do", "the", "a", "an", "my"].contains(f) { w.removeFirst() }
         let n = String(w.prefix(8).joined(separator: " ").prefix(50)), p = Match.plain(n)
-        return Taught.squash(n).count < 2 || ["this", "that", "it", "something", "this job", "do"].contains(p) || overs.contains(p) || cancels.contains(p) || goes.contains(p) || nos.contains(p) || Intent.refuses(n) || Model.stops(n) || Model.followsOn(n) || Safety.hasCardNumber(n) ? nil : n
+        return p.filter { $0 != " " }.count < 2 || ["this", "that", "it", "something", "this job", "do"].contains(p) || overs.contains(p) || cancels.contains(p) || goes.contains(p) || nos.contains(p) || Intent.refuses(n) || Model.stops(n) || Model.followsOn(n) || Safety.hasCardNumber(n) ? nil : n
     }
     private static func recent(_ d: Date, _ s: Double = 600) -> Bool { Date().timeIntervalSince(d) < s }
 
@@ -82,8 +83,12 @@ final class Teach: ObservableObject {
             if Teach.overs.contains(b) { m.tell("What should I call it?", stay: true); return true }
             // A few words by themselves are the name, if they come soon. Later on they could be an order.
             if let n = called ?? (Teach.start(raw) == nil && !Teach.lists.hits(Direct.trim(raw)) && !Memory.wipes(raw) && !Terse.question(raw) && (Teach.recent(k.at, 25) && !Teach.orders(raw) || Teach.recent(k.at, 120) && !Model.commands(raw) && !Intent(raw).clear) && Model.quick(raw) == nil && b.split(separator: " ").count <= 5 ? Teach.tidy(raw) : nil) { save(n, k.steps); return true }
+            // They did give a name, but one that can't be said later.
+            if let g = Taught.take(Teach.names, Direct.trim(raw)), Teach.bare(g[1]).isEmpty { m.tell("I can't use that name. What else should I call it?", stay: true); return true }
         }
-        if let f = fresh, let n = called, Teach.recent(f.at, 120), var j = store.exact(f.name) { store.forget(j.name); j.name = n; store.keep(j); fresh = (n, Date()); m.tell("Changed to “\(n)”."); return true }
+        if let f = fresh, let n = called, Teach.recent(f.at, 120), var j = store.exact(f.name) {
+            if let o = store.exact(n), o.name != j.name { m.tell("You already have a job called “\(o.name)”. Pick another name."); return true }        // never lose the other one
+            store.forget(j.name); j.name = n; store.keep(j); fresh = (n, Date()); m.tell("Changed to “\(n)”."); return true }
         if let w = waiting, Teach.recent(w.at, 900), !m.busy {
             if Teach.cancels.contains(b) || Model.stops(raw) { waiting = nil; m.clearNote(); m.say("Stopped"); return true }
             if Teach.goes.contains(b) { goOn(); return true }
@@ -137,9 +142,9 @@ final class Teach: ObservableObject {
         }
     }
     private func save(_ n: String, _ steps: [Taught.Step]) {
-        kept = nil; guard store.keep(.init(name: n, steps: steps)) else { m.tell("I couldn't save that."); return }
+        kept = nil; let again = store.exact(n) != nil; guard store.keep(.init(name: n, steps: steps)) else { m.tell("I couldn't save that."); return }
         fresh = (n, Date()); Log.add("taught"); let g = steps.filter { $0.kind == "gap" }.count
-        m.tell("Learned. Say “do \(n)” any time." + (g == 0 ? "" : g == 1 ? " One part stays with you." : " \(g) parts stay with you."))
+        m.tell((again ? "Learned. This replaces the old one. " : "Learned. ") + "Say “do \(n)” any time." + (g == 0 ? "" : g == 1 ? " One part stays with you." : " \(g) parts stay with you."))
     }
 
     // Repeating.

@@ -160,7 +160,7 @@ final class Model: ObservableObject {
             #endif
             let w = s.lowercased(); Log.add("heard")
             if self.teach.take(s, other, spoken: true) { return }
-            if Model.stops(s) || Model.stops(other) { if Date().timeIntervalSince(self.stoppedAt) > 4 || !self.last.isEmpty { self.stop() }; return }
+            if Model.stops(s) || Model.stops(other) || self.busy && Model.cancels(s) { if Date().timeIntervalSince(self.stoppedAt) > 4 || !self.last.isEmpty { self.stop() }; return }
             if Model.clears(s) { self.submit(s, spoken: true); return }
             if self.question != nil {        // approvals are clicked, never spoken, but "no" is always safe
                 if ["no", "nope", "no thanks", "no thank you", "don't", "do not"].contains(w.trimmingCharacters(in: .punctuationCharacters)) { self.decide(false) } else { self.step = "Press Yes or No" }
@@ -170,7 +170,7 @@ final class Model: ObservableObject {
             if self.busy {
                 // Still the same request, after a breath, or one that is still waiting its turn.
                 if self.brain.taken, !self.brain.acted || self.tools.stopped { all = (self.last + " " + s).trimmingCharacters(in: .whitespaces) }
-                else if w.split(separator: " ").count < 3, Model.quick(s) == nil, !Voice.command(s), !w.hasPrefix("scroll"), !Model.commands(s), !["no", "wait", "actually", "jarvis", "hey jarvis", "eve", "hey eve", "instead"].contains(where: { w.hasPrefix($0) }) { Log.add("ignored stray words"); return }     // stray words don't interrupt work
+                else if w.split(separator: " ").count < 3, Model.quick(s) == nil, !Voice.command(s), !w.hasPrefix("scroll"), !Model.commands(s), !Intent.refuses(s), !Memory.complains(s), !["no", "wait", "actually", "jarvis", "hey jarvis", "eve", "hey eve", "instead"].contains(where: { w.hasPrefix($0) }) { Log.add("ignored stray words"); return }     // stray words don't interrupt work
             }
             self.submit(all, other: other, spoken: true)
         }
@@ -329,7 +329,7 @@ final class Model: ObservableObject {
     }
     /// Claude's own sign-in page opens in the browser. Eve never sees the password.
     func signIn() {
-        guard let c = Brain.claude else { return }
+        guard let c = Brain.claude else { needSignIn = false; needAgent(); return }        // it was removed while the note was up
         if let p = login, p.isRunning { p.terminationHandler = nil; p.terminate() }
         signingIn = true; tell("Sign in on the page that just opened. I never see your password.", stay: true)
         let p = Process(); p.executableURL = URL(fileURLWithPath: c); p.arguments = AI.now == .codex ? ["login"] : ["auth", "login"]; p.environment = Connect.env(c); p.currentDirectoryURL = Brain.home
@@ -338,9 +338,14 @@ final class Model: ObservableObject {
         do { try p.run(); DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if p.isRunning { p.terminate() } } } catch { signingIn = false; tell("The sign-in page didn't open. Want to try once more?", stay: true) }
     }
     static func stops(_ s: String) -> Bool {
-        let w = s.lowercased().filter { $0.isLetter || $0 == " " }.split(separator: " ").joined(separator: " ")
-        return ["stop", "stop stop", "cancel", "jarvis stop", "eve stop", "hey eve stop", "stop eve", "stop it", "stop that", "never mind", "stop jarvis", "hey jarvis stop"].contains(w)
+        var w = s.lowercased().filter { $0.isLetter || $0.isWhitespace }.split(whereSeparator: \.isWhitespace); guard w.count < 9 else { return false }
+        // "Okay, please stop now" is as clear as "stop".
+        while w.count > 1, ["please", "ok", "okay", "no", "wait", "hey", "eve", "jarvis", "just", "oh", "actually", "um", "uh", "can", "you", "stop"].contains(w[0]), w[0] != "stop" || w[1] == "stop" { w.removeFirst() }
+        while w.count > 1, ["please", "now", "eve", "jarvis", "thanks"].contains(w.last!) { w.removeLast() }
+        return ["stop", "cancel", "stop it", "stop that", "never mind", "nevermind", "forget it", "stop everything", "stop talking", "stop doing that", "stop doing this", "stop what youre doing"].contains(w.joined(separator: " "))
     }
+    /// While something is going on, this can only mean that. Otherwise it may be about what is on the screen.
+    static func cancels(_ s: String) -> Bool { ["cancel that", "cancel it", "cancel this"].contains(core(s).joined(separator: " ")) }
     /// "Open Minecraft" needs no thinking: if the name is exactly an app on this Mac, it opens at once.
     private static var known: [String: String] = [:]
     static func learnApps() { DispatchQueue.global().async { var k: [String: String] = [:]; for a in Tools.apps() { k[plain(a.name)] = a.name }; k = nicknamed(k); DispatchQueue.main.async { known = k } } }
@@ -362,6 +367,8 @@ final class Model: ObservableObject {
         while w.count > 1, let l = w.last, ["please", "me", "for", "now", "jarvis", "eve", "quick", "quickly", "thanks"].contains(l) { w.removeLast() }
         return w
     }
+    /// Apps whose names are also parts of websites, games and other apps.
+    static let common: Set<String> = ["home", "settings", "messages", "photos", "music", "mail", "news", "games", "phone", "calendar", "notes", "shortcuts", "contacts", "maps", "books", "tv", "stocks", "weather", "reminders", "tips", "apps", "store", "calls"]
     static func appToOpen(_ s: String, in known: [String: String], desk: Bool = false) -> String? {
         var w = core(s)
         guard let p = [["open", "up"], ["start", "up"], ["load", "up"], ["pull", "up"], ["bring", "up"], ["switch", "to"], ["go", "to"], ["go", "on"], ["take", "me", "to"], ["show", "me"], ["open"], ["launch"], ["start"], ["fire", "up"], ["run"], ["get"]].first(where: { w.starts(with: $0) }) else { return nil }; w.removeFirst(p.count)
@@ -370,9 +377,10 @@ final class Model: ObservableObject {
         if w.first == "up" { w.removeFirst() }
         while let l = w.last, ["please", "me", "for", "now", "right", "jarvis", "eve", "app", "application", "up", "again", "quick", "quickly", "real", "really", "fast", "thanks"].contains(l) { w.removeLast() }
         if ["the", "my"].contains(w.first ?? "") { w.removeFirst() }
+        if p == ["start"], w == ["music"] { return nil }        // they want to hear some
         // "Go to settings" inside a game or a website usually means the page there. On the desktop it can only be the app.
         if desk, ["settings", "messages", "photos", "music", "mail", "calendar", "notes", "shortcuts", "contacts", "maps", "reminders"].contains(w.joined()) { return known[w.joined()] }
-        if ["go", "take", "show"].contains(p[0]), ["home", "settings", "messages", "photos", "music", "mail", "news", "games", "phone", "calendar", "notes", "shortcuts", "contacts", "maps", "books", "tv", "stocks", "weather", "reminders", "tips", "apps", "store", "calls"].contains(w.joined()) { return nil }
+        if ["go", "take", "show"].contains(p[0]), common.contains(w.joined()) { return nil }
         return w.isEmpty ? nil : known[w.joined()]
     }
     /// "Open a new Word document": the app, for apps where Command-N makes one straight away.
@@ -387,7 +395,7 @@ final class Model: ObservableObject {
     }
     /// "Open Word and write a story": the app can open while Claude thinks about the rest.
     static func lead(_ s: String, in known: [String: String]) -> String? {
-        guard let r = s.range(of: #"(?:,? (?:and|then)\b|,|\.) "#, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        guard !Direct.corrected(s), let r = s.range(of: #"(?:,? (?:and|then)\b|,|\.) "#, options: [.regularExpression, .caseInsensitive]) else { return nil }
         let h = String(s[..<r.lowerBound]); return appToOpen(h, in: known) ?? fresh(h, in: known)
     }
     static func lead(_ s: String) -> String? { lead(s, in: known) }
@@ -407,6 +415,7 @@ final class Model: ObservableObject {
         "github": ("GitHub", "https://github.com"), "linkedin": ("LinkedIn", "https://www.linkedin.com"), "youtubestudio": ("YouTube Studio", "https://studio.youtube.com"), "youtubemusic": ("YouTube Music", "https://music.youtube.com")]
     static func quick(_ s: String) -> Quick? { quick(s, in: known, front: Screen.frontApp?.bundleIdentifier ?? "") }
     static func quick(_ s: String, in known: [String: String], front: String) -> Quick? {
+        if Direct.corrected(s) { return nil }
         if let q = simple(s, in: known, front: front) { return q }; guard !known.isEmpty else { return nil }
         if let q = Direct.several(s, one: { simple($0, in: known, front: front) }) { return q }
         // A command of the app in front, said by its own name. If it has gone or is greyed out by now, Claude takes over.
@@ -566,6 +575,7 @@ final class Model: ObservableObject {
     func submit(_ s: String, other: String = "", spoken: Bool = false) {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !locked else { return }
         setup.stepAside(); if teach.take(t, spoken: spoken) { brain.drop(); text = ""; quiet(); return }
+        if Model.stops(t) || busy && Model.cancels(t) { let on = busy || question != nil || tools.back != nil; stop(); text = ""; quiet(); if !on { say("Nothing to stop") }; return }
         if Model.clears(t) { brain.drop(); clearNote(); clearMarks(); text = ""; quiet(); return }
         if Memory.wipes(t) { brain.drop(); Memory.shared.wipe(); repeated = nil; text = ""; quiet(); tell("Cleared what I'd learned."); return }
         // Told it was wrong: that job is never repeated that way again.
@@ -885,7 +895,8 @@ enum Log {
     static func add(_ e: StaticString, _ secs: Double? = nil) { write("\(e)" + (secs.map { String(format: " %.1fs", $0) } ?? "")) }
     static func tool(_ n: String, _ secs: Double, _ end: StaticString) { write("tool \(names.contains(n) ? n : "unknown") " + String(format: "%.1fs ", secs) + "\(end)") }
     static func kind(_ s: String) -> StaticString {
-        for (k, v) in [("pressed Stop", "stopped"), ("added something", "stopped"), ("said no", "said no"), ("permission is off", "permission"), ("off limits", "refused"), ("isn't allowed", "refused"), ("must type", "refused"), ("password", "refused"), ("Look again", "screen changed"), ("focus moved", "screen changed"), ("id is gone", "screen changed"), ("No app called", "not found"), ("isn't there", "not found")] as [(String, StaticString)] where s.contains(k) { return v }
+        for (k, v) in [("pressed Stop", "stopped"), ("added something", "stopped"), ("said no", "said no"), ("permission is off", "permission"), ("off limits", "refused"), ("isn't allowed", "refused"), ("must type", "refused"), ("password", "refused"), ("Look again", "screen changed"), ("focus moved", "screen changed"), ("id is gone", "screen changed"), ("No app called", "not found"), ("isn't there", "not found"),
+                       ("said no", "said no"), ("dialog opened", "dialog came up"), ("in front", "another app in front"), ("came to the front", "another app in front"), ("changed since", "screen changed"), ("screen changed", "screen changed"), ("on screen changed", "screen changed"), ("wasn't there", "button missing"), ("Nothing here is labelled", "button missing"), ("is greyed out", "greyed out"), ("Several", "several alike"), ("isn't answering", "app not answering"), ("covering", "covered"), ("text box", "no text box"), ("selected box", "no text box"), ("card number", "refused"), ("private", "refused"), ("Missing", "bad step"), ("Unknown", "bad step"), ("Give ", "bad step")] as [(String, StaticString)] where s.contains(k) { return v }
         return "error"
     }
     private static func write(_ s: String) {

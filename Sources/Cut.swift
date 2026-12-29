@@ -41,8 +41,11 @@ struct Cut: Codable, Equatable {
         for (i, p) in pieces.enumerated() { if t > at + 0.03, t < at + p.length - 0.03 { var x = p, y = p; x.to = p.from + (t - at) * p.speed; y.from = x.to; pieces.replaceSubrange(i...i, with: [x, y]); return }; at += p.length }
     }
     mutating func change(_ a: Double, _ b: Double, _ f: (inout Piece) -> Void) {
-        split(a); split(b); var at = 0.0
+        split(a); split(b); let was = pieces; var at = 0.0
         for i in pieces.indices { let l = pieces[i].length; if at >= a - 0.04, at + l <= b + 0.04 { f(&pieces[i]) }; at += l }
+        // Words on screen stay with what they were on when it gets faster or slower.
+        func m(_ x: Double) -> Double { var o = 0.0, n = 0.0; for (p, q) in zip(was, pieces) { if x <= o + p.length { return n + (x - o) * q.length / p.length }; o += p.length; n += q.length }; return n }
+        titles = titles.map { Title(text: $0.text, from: m($0.from), to: m($0.to)) }
     }
 
     // MARK: Listening
@@ -87,7 +90,7 @@ struct Cut: Codable, Equatable {
     }
     /// A rough cut: the liveliest parts, in order, adding up to `want` seconds. Every clip gets a turn.
     mutating func shorten(_ want: Double, _ sound: [String: [Float]]) {
-        guard length > want + 0.05, want > 0.5 else { return }
+        guard length > want + 0.05, want > 0.5 else { return }; let was = self
         var zones: [Piece] = pieces
         if zones.count < 3, want >= 12 {        // one long video: look for the best bit in each stretch of it
             let k = max(2, Int((want / 6).rounded())), step = length / Double(k); var c = self; for i in 1..<k { c.split(Double(i) * step) }; zones = c.pieces
@@ -108,7 +111,20 @@ struct Cut: Codable, Equatable {
                 let v = (sums[i + w] - sums[i]) / Float(w) + (fresh ? 2 : 0) - (i == 0 ? 0.5 : 0); if v > top { top = v; best = i } }
             var p = z; p.from = z.from + Double(best) * 0.02 * z.speed; p.to = p.from + s * z.speed; return p
         }
-        titles = []
+        // Words on screen go where their part went. If that part is gone, they keep their place in the order.
+        titles = titles.map { t in
+            let long = min(t.to - t.from, length); var from = t.from * length / was.length, at = 0.0, now = 0.0
+            if let p = was.pieces.first(where: { at += $0.length; return t.from < at }) { let s = p.from + (t.from - at + p.length) * p.speed
+                for q in pieces { if q.file == p.file, s >= q.from, s < q.to { from = now + (s - q.from) / q.speed; break }; now += q.length } }
+            from = max(0, min(from, length - long)); return Title(text: t.text, from: from, to: from + long)
+        }
+        // Two that weren't up together before aren't now. One that no longer fits goes.
+        let order = was.titles.indices.sorted { was.titles[$0].from < was.titles[$1].from }; var last = 0.0, end = 0.0, kept: [Title] = []
+        for i in order {
+            var t = titles[i]; let o = was.titles[i]; if o.from >= last - 0.01, t.from < end { let long = t.to - t.from; t.from = end; t.to = min(length, end + long) }
+            last = max(last, o.to); if t.to - t.from > 0.4 { kept.append(t); end = max(end, t.to) }
+        }
+        titles = kept
     }
     private func zipped(_ a: [Piece], _ b: [Double]) -> [(Piece, Double)] { Array(zip(a, b)) }
 
@@ -133,13 +149,13 @@ struct Cut: Codable, Equatable {
         for h in 0..<3 { let k: Double = b.spread[h] / a.spread[h], gain: Double = min(1.7, max(0.6, k)), d: Double = b.mean[h] - a.mean[h] * gain; g.append(gain); shift.append(min(0.35, max(-0.35, d))) }
         return g + shift
     }
-    /// Where the faces are, from 0 at the left to 1 at the right, so that a tall crop keeps them in.
-    static func faces(_ p: Piece) async -> Double? {
+    /// Where the faces are, from 0 at the left or bottom to 1 at the right or top, so that a crop keeps them in.
+    static func faces(_ p: Piece, up: Bool = false) async -> Double? {
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: p.file))); g.maximumSize = CGSize(width: 640, height: 640); g.appliesPreferredTrackTransform = true; var x: [Double] = []
         for k in 0..<4 {
             guard let i = try? await g.image(at: CMTime(seconds: p.from + (p.to - p.from) * (Double(k) + 0.5) / 4, preferredTimescale: 600)).image else { continue }
             let r = VNDetectFaceRectanglesRequest(); try? VNImageRequestHandler(cgImage: i).perform([r])
-            if let f = r.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }) { x.append(f.boundingBox.midX) }
+            if let f = r.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }) { x.append(up ? f.boundingBox.midY : f.boundingBox.midX) }
         }
         return x.isEmpty ? nil : x.sorted()[x.count / 2]
     }
@@ -185,20 +201,24 @@ struct Cut: Codable, Equatable {
         guard length > 0.1 else { throw Fail("Nothing would be left of the video.") }
         let c = AVMutableComposition(), v = c.addMutableTrack(withMediaType: .video, preferredTrackID: 1)!, a = c.addMutableTrack(withMediaType: .audio, preferredTrackID: 2)!
         func t(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 60000) }
-        var at = CMTime.zero, shots: [Shot] = [], size: CGSize?, fps: Float = 30, voice = false; let mix = AVMutableAudioMixInputParameters(track: a)
+        var at = CMTime.zero, shots: [Shot] = [], used: [(piece: Piece, size: CGSize)] = [], size: CGSize?, fps: Float = 24, voice = false, spans: [(from: Double, to: Double, volume: Float)] = []; let mix = AVMutableAudioMixInputParameters(track: a)
         for p in pieces {
             let s = AVURLAsset(url: URL(fileURLWithPath: p.file)); guard let sv = try await s.loadTracks(withMediaType: .video).first else { throw Fail("\"\((p.file as NSString).lastPathComponent)\" has no picture.") }
             let (n, turn, rate, whole) = try await sv.load(.naturalSize, .preferredTransform, .nominalFrameRate, .timeRange), r = CMTimeRange(start: t(p.from), end: t(p.to)).intersection(whole); guard r.duration.seconds > 0.02 else { continue }
-            if size == nil { let b = CGRect(origin: .zero, size: n).applying(turn); size = CGSize(width: abs(b.width), height: abs(b.height)); fps = rate > 1 ? min(60, rate) : 30 }
+            let b = CGRect(origin: .zero, size: n).applying(turn), own = CGSize(width: abs(b.width), height: abs(b.height)); if size == nil { size = own }
+            fps = max(fps, rate > 1 ? min(60, rate) : 30)        // as smooth as the smoothest clip: a still screen recording can say 3
             try v.insertTimeRange(r, of: sv, at: at); let long = t(r.duration.seconds / p.speed)
-            mix.setVolume(Float(p.volume), at: at)
             if let sa = try await s.loadTracks(withMediaType: .audio).first { let ar = r.intersection(try await sa.load(.timeRange)); if ar.duration.seconds > 0.02 { try a.insertTimeRange(ar, of: sa, at: at + (ar.start - r.start)); voice = voice || p.volume > 0 } }
             if p.speed != 1 { v.scaleTimeRange(CMTimeRange(start: at, duration: r.duration), toDuration: long); a.scaleTimeRange(CMTimeRange(start: at, duration: r.duration), toDuration: long) }
-            let end = at + long; shots.append(Shot(end: end.seconds, turn: turn, tint: p.tint, centre: nil)); at = end
+            let end = at + long; spans.append((at.seconds, end.seconds, Float(p.volume))); shots.append(Shot(end: end.seconds, turn: turn, tint: p.tint, centre: nil)); used.append((p, own)); at = end
         }
         guard let size, !shots.isEmpty else { throw Fail("Nothing would be left of the video.") }; let total = at.seconds
         let box = shape.flatMap { Cut.shapes[$0] } ?? CGSize(width: (size.width / 2).rounded() * 2, height: (size.height / 2).rounded() * 2)
-        if box.width / box.height < size.width / size.height - 0.05 { for (i, p) in pieces.enumerated() where i < shots.count { if stopped() { throw Fail("Stopped.") }; shots[i].centre = await Cut.faces(p) } }
+        // Every clip has its own shape: a wide one loses its sides, a tall one its top and bottom.
+        for (i, u) in used.enumerated() {
+            let have = u.size.width / u.size.height, want = box.width / box.height; if abs(have - want) <= 0.05 { continue }; if stopped() { throw Fail("Stopped.") }
+            if have > want { shots[i].centre = await Cut.faces(u.piece) } else { shots[i].high = await Cut.faces(u.piece, up: true) }
+        }
         var said: [Title] = []
         if captions {
             guard voice else { throw Fail("There is no sound in it, so there is nothing to caption.") }
@@ -216,7 +236,12 @@ struct Cut: Codable, Equatable {
             let l = heard(sound), talks = voice && Cut.bar(l) != nil, vol = Float(musicVolume ?? (talks ? 0.16 : voice ? 0.35 : 0.8)), q = AVMutableAudioMixInputParameters(track: m), end = min(1.5, total / 4)
             q.setVolume(vol, at: .zero); q.setVolumeRamp(fromStartVolume: vol, toEndVolume: 0, timeRange: CMTimeRange(start: t(total - end), duration: t(end))); inputs.append(q)
         }
-        if fade { let e = min(0.6, total / 5); if let p = pieces.last { mix.setVolumeRamp(fromStartVolume: Float(p.volume), toEndVolume: 0, timeRange: CMTimeRange(start: t(total - e), duration: t(e))) } }
+        // The fade may run over several short pieces, each with its own loudness. Setting a volume in the middle of a ramp stops the whole app.
+        let e = fade ? min(0.6, total / 5) : 0
+        for s in spans {
+            let a = max(s.from, total - e); if s.from < total - e - 0.001 || e == 0 { mix.setVolume(s.volume, at: t(s.from)) }
+            if e > 0, s.to - a > 0.001 { func v(_ x: Double) -> Float { s.volume * Float(max(0, min(1, (total - x) / e))) }; mix.setVolumeRamp(fromStartVolume: v(a), toEndVolume: v(s.to), timeRange: CMTimeRange(start: t(a), end: t(s.to))) }
+        }
         if a.segments.isEmpty { c.removeTrack(a); inputs.removeFirst() }
         let sheet = Sheet(range: CMTimeRange(start: .zero, duration: c.duration), shots: shots, box: box, said: said, titles: titles, fade: fade ? min(0.6, total / 5) : 0, total: total)
         let vc = AVMutableVideoComposition(); vc.customVideoCompositorClass = Painter.self; vc.renderSize = box; vc.frameDuration = CMTime(value: 1000, timescale: CMTimeScale((fps * 1000).rounded())); vc.instructions = [sheet]
@@ -235,7 +260,7 @@ struct Cut: Codable, Equatable {
 }
 
 /// One piece of film as the painter needs it.
-struct Shot { var end: Double, turn: CGAffineTransform, tint: [Double]?, centre: Double? }
+struct Shot { var end: Double, turn: CGAffineTransform, tint: [Double]?, centre: Double?, high: Double? = nil }
 
 final class Sheet: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
     let timeRange: CMTimeRange, enablePostProcessing = false, containsTweening = true, requiredSourceTrackIDs: [NSValue]? = [NSNumber(value: 1)], passthroughTrackID = kCMPersistentTrackID_Invalid
@@ -264,7 +289,9 @@ final class Sheet: NSObject, AVVideoCompositionInstructionProtocol, @unchecked S
         let over: CGFloat = i.extent.width - box.width, spare: CGFloat = i.extent.height - box.height
         var x: CGFloat = over / 2
         if let c = s.centre { let want: CGFloat = i.extent.width * CGFloat(c) - box.width / 2; x = min(max(want, 0), max(over, 0)) }
-        i = i.transformed(by: CGAffineTransform(translationX: -x, y: -spare / 2))
+        var y: CGFloat = spare / 2
+        if let c = s.high { let want: CGFloat = i.extent.height * CGFloat(c) - box.height / 2; y = min(max(want, 0), max(spare, 0)) }
+        i = i.transformed(by: CGAffineTransform(translationX: -x, y: -y))
         if let c = s.tint, c.count == 6 {
             // Worked out in everyday colour values, so it is applied to those too.
             i = i.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: c[0], y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: c[1], z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: c[2], w: 0), "inputBiasVector": CIVector(x: c[3], y: c[4], z: c[5], w: 0)]).applyingFilter("CIColorClamp").applyingFilter("CISRGBToneCurveToLinear")

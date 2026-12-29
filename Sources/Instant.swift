@@ -89,12 +89,15 @@ enum Instant {
             let n = m.1.split { !($0.isNumber || $0 == ".") }.compactMap { Decimal(string: String($0)) }; return n.count > 1 ? said(n.reduce(0, +) / Decimal(n.count), money) : nil }
         let n = #"(\d+(?:\.\d+)?)"#
         func sub(_ p: String, _ r: String) { t = t.replacingOccurrences(of: p, with: r, options: .regularExpression) }
+        sub(#"(?<![\d./])(\d+) (\d+)/(\d+)(?![\d./])"#, "($1 + $2 / $3)")        // 2 1/2 is two and a half
         sub("^(?:take|subtract|take away) \(n) (?:away )?from \(n)$", "$2 - $1"); sub("^add \(n) (?:and|to|plus) \(n)$", "$1 + $2"); sub("^(?:the )?(?:sum|total) of \(n) and \(n)$", "$1 + $2"); sub("^multiply \(n) (?:by|and|with) \(n)$", "$1 * $2"); sub("^divide \(n) by \(n)$", "$1 / $2"); sub("^(?:the )?product of \(n) and \(n)$", "$1 * $2")
         sub("\(n) ?percent off(?: of)? \(n)", "($2 * (1 - $1 / 100))"); sub("\(n) ?percent of \(n)", "($1 / 100 * $2)")
         sub("\\b(?:the )?square root of \(n)", "sqrt($1)"); sub("\\b(?:the )?cube root of \(n)", "cbrt($1)"); sub("\(n) squared", "$1 ^ 2"); sub("\(n) cubed", "$1 ^ 3"); sub("\(n) factorial", "$1!"); sub("\\b(?:raised )?to the (?:power(?: of)?) ?", "^")
         sub("\\b(?:a |one )?half(?: of)? \(n)", "($1 / 2)"); sub("\\b(?:a |one )?quarter of \(n)", "($1 / 4)"); sub("\\b(?:a |one )?third of \(n)", "($1 / 3)"); sub("\\bdouble \(n)", "($1 * 2)"); sub("\\btriple \(n)", "($1 * 3)")
         for (a, b) in [("multiplied by", "*"), ("divided by", "/"), ("to the power of", "^"), ("take away", "-"), ("times", "*"), ("over", "/"), ("plus", "+"), ("added to", "+"), ("minus", "-"), ("x", "*")] { sub("(?<![a-z])\(a)(?![a-z])", b) }
         sub("(?<=\\d)x(?=\\d)", "*"); t = t.replacing("×", with: "*").replacing("÷", with: "/").replacing("−", with: "-").replacing("**", with: "^"); sub("\\s*(?:equals?|=|is)?\\s*$", "")
+        // "Nineteen ninety nine" is one number. "5 5" could be anything.
+        if t.range(of: #"\d{3,} \d|\d \d{3,}|(?<!\d)\d \d(?!\d)|\d+ \d+ \d+"#, options: .regularExpression) != nil { return nil }
         guard t.wholeMatch(of: #/(?:[\d.+\-*\/^()! ]|sqrt|cbrt)+/#) != nil, t.firstMatch(of: #/\d ?[+\-*\/^!]|sqrt|cbrt/#) != nil, let v = value(t) else { return nil }
         return said(v, money)
     }
@@ -111,7 +114,7 @@ enum Instant {
             if b < a { b = date(String(m.3), a) ?? b }; let n = c.dateComponents([.day], from: a, to: b).day ?? -1; if n < 0 { return nil }
             return m.1 == "weeks" ? "\(n / 7) weeks" + (n % 7 == 0 ? "." : " and \(n % 7) days.") : "\(n) days."
         }
-        if let m = t.firstMatch(of: #/\b(\d{1,2})(?:[ :.](\d{2}))? ?(am|pm)?\b.*\b(?:in|after|plus) (\d+(?:\.5)?) (minutes?|mins?|hours?|hrs?)\b/#), t.contains("time"), let h = Int(m.1), h < 24, let k = Double(m.4) {
+        if t.contains(#/\btime (?:is|will|would|does) (?:it|that)\b/#), let m = t.firstMatch(of: #/(?:^|\b(?:it's|it is|its|from|if|when|at) )(\d{1,2})(?:[ :.](\d{2}))? ?(am|pm)?\b.*\b(?:in|after|plus) (\d+(?:\.5)?) (minutes?|mins?|hours?|hrs?)\b/#), let h = Int(m.1), h < 24, let k = Double(m.4) {
             let half = m.3 != nil || h > 12, start = (h % (m.3 == nil ? 24 : 12) + (m.3 == "pm" ? 12 : 0)) * 60 + (m.2.flatMap { Int($0) } ?? 0), e = (start + Int(k * (m.5.hasPrefix("h") ? 60 : 1))) % 1440
             _ = half; let hour = e / 60, mm = String(format: "%02d", e % 60)
             return h > 12 ? "\(hour):\(mm)." : "\(hour % 12 == 0 ? 12 : hour % 12):\(mm)" + (m.3 == nil ? "." : hour >= 12 ? " pm." : " am.")
@@ -120,10 +123,10 @@ enum Instant {
     }
     /// Letters are counted, not guessed: an AI sees words, not letters.
     static func letters(_ want: String) -> String? {
-        let t = plain(want)
-        if let m = t.wholeMatch(of: #/how many (?:letter )?([a-z])(?:'?s)? (?:are |is )?(?:there |in )*(?:the word )?"?([a-z]+)"?/#), let l = m.1.first, !["day", "week", "month", "year"].contains(String(m.2)) { let n = m.2.filter { $0 == l }.count; return n == 0 ? "None." : "\(n)." }
-        if let m = t.wholeMatch(of: #/how many letters (?:are |is )?(?:there |in )*(?:the word )?"?([a-z]+)"?/#), !["alphabet", "it", "english"].contains(String(m.1)) { return "\(m.1.count)." }
-        if let m = t.wholeMatch(of: #/(?:what(?:'s| is) |how do you )?(?:spell |say )?"?([a-z]+)"? (?:spelled |spelt )?backwards?/#) { return String(m.1.reversed()) + "." }
+        let t = plain(want), stands: Set<String> = ["it", "this", "that", "these", "those", "them", "me", "spell", "say", "word"]        // not the word itself
+        if let m = t.wholeMatch(of: #/how many (?:letter )?([a-z])(?:'?s)? (?:are |is )?(?:there |in )*(?:the word )?"?([a-z]+)"?/#), let l = m.1.first, !["day", "week", "month", "year"].contains(String(m.2)), !stands.contains(String(m.2)) { let n = m.2.filter { $0 == l }.count; return n == 0 ? "None." : "\(n)." }
+        if let m = t.wholeMatch(of: #/how many letters (?:are |is )?(?:there |in )*(?:the word )?"?([a-z]+)"?/#), !["alphabet", "english"].contains(String(m.1)), !stands.contains(String(m.1)) { return "\(m.1.count)." }
+        if let m = t.wholeMatch(of: #/(?:what(?:'s| is) |how do you )?(?:spell |say )?"?([a-z]+)"? (?:spelled |spelt )?backwards?/#), !stands.contains(String(m.1)) { return String(m.1.reversed()) + "." }
         return nil
     }
     private static let measures: [(String, String, Decimal, String)] = {
