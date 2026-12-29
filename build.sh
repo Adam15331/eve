@@ -42,6 +42,9 @@ cat > "$A/Contents/Info.plist" <<P
 <key>NSRemindersFullAccessUsageDescription</key><string>So eve can add reminders for you when you ask.</string>
 <key>NSCalendarsWriteOnlyAccessUsageDescription</key><string>So eve can add events for you when you ask. It can't see what's already in your calendar.</string>
 <key>NSAppleEventsUsageDescription</key><string>So eve can make notes and change simple settings when you ask.</string>
+<key>NSDesktopFolderUsageDescription</key><string>So eve can find and tidy your files when you ask.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>So eve can find and tidy your files when you ask.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>So eve can find and tidy your files when you ask.</string>
 <key>NSMicrophoneUsageDescription</key><string>So you can talk to eve. It only listens while it's open.</string>
 </dict></plist>
 P

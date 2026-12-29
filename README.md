@@ -59,9 +59,13 @@ Two more permissions come up **once each**, the first time a job really needs th
 - **Accessibility**, so it can click and type for you.
 - **Screen & System Audio Recording**, so it can find buttons that can only be seen in a picture. The Mac calls this recording, but eve doesn't save any pictures or video of your screen.
 
+If eve can't find a file you ask for, your Mac may also ask, once for each, whether it can look in your **Desktop, Documents and Downloads** folders. The first time you ask for a note, a reminder or a calendar event, it asks about that app too.
+
 To turn them on later, right-click the bar and choose **Allow control of the Mac** or **Allow seeing the screen**. macOS itself may check with you now and then about screen access. That question comes from your Mac, and eve can't switch it off.
 
 To do both at the start instead, right-click the bar and choose **Set up eve**.
+
+**Your dragon does the talking.** When eve has something to tell you, the dragon flies to the top left and says it in a speech bubble. Timers, screenshots, volume, brightness, and questions like "how much battery do I have?" are done on your Mac straight away, without asking your AI.
 
 **Turn eve on and off by holding Shift** for about a second, by itself. Off means it stops what it's doing and stops listening. Typing capitals or Shift-clicking doesn't set it off, and it's ignored in games. eve only looks at whether that key is down, not at what you type.
 
