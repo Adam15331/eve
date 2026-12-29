@@ -13,6 +13,7 @@ final class PetState: ObservableObject {
     @Published var mood = Mood.asleep
     @Published var gaze = CGSize.zero          // where the eyes look, -1 to 1
     @Published var kind = PetHost.kind
+    @Published var talks = false               // its words are in the bubble beside it
     @Published var still = false               // nobody can see it
 }
 
@@ -25,7 +26,7 @@ struct PetView: View {
         TimelineView(.animation(minimumInterval: 1 / PetView.rate(s.mood), paused: calm || s.still)) { c in
             PetArt(kind: s.kind, mood: s.mood, t: calm ? 1.2 : c.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
         }
-        .environment(\.petGaze, s.gaze).animation(.easeOut(duration: 0.2), value: s.gaze)
+        .environment(\.petGaze, s.gaze).environment(\.petTalks, s.talks).animation(.easeOut(duration: 0.2), value: s.gaze)
         .frame(width: 128, height: 128).scaleEffect(PetHost.size / 128).frame(width: PetHost.size, height: PetHost.size).accessibilityHidden(true)
     }
 }
@@ -37,7 +38,7 @@ final class PetHost {
     /// Which pet, or -1 for none.
     static var kind: Int { get { UserDefaults.standard.object(forKey: "petKind") as? Int ?? 5 } set { UserDefaults.standard.set(newValue, forKey: "petKind") } }
     static var on: Bool { names.indices.contains(kind) }
-    private let m: Model, state = PetState(), panel: NSPanel; private var timer: Timer?, was = false, done = Date.distantPast, stir = Date(), target: (at: CGPoint, when: Date)?, moved = Date.distantPast, corner = 0
+    private let m: Model, state = PetState(), panel: NSPanel; private var timer: Timer?, was = false, done = Date.distantPast, stir = Date(), target: (at: CGPoint, when: Date)?, speaking = false, quietAt = Date.distantPast, mouthOff = Date.distantPast, moved = Date.distantPast, corner = 0
     init(_ m: Model) {
         self.m = m
         panel = NSPanel(contentRect: .init(x: 0, y: 0, width: PetHost.size, height: PetHost.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -47,13 +48,28 @@ final class PetHost {
     }
     /// Shown while Eve is open.
     func show(_ up: Bool) {
-        guard up, PetHost.on else { timer?.invalidate(); timer = nil; panel.orderOut(nil); return }
+        guard up, PetHost.on else { timer?.invalidate(); timer = nil; speaking = false; state.talks = false; panel.orderOut(nil); return }
         if state.kind != PetHost.kind { state.kind = PetHost.kind; done = Date() }        // a new pet says hello
-        guard timer == nil else { return }; stir = Date(); corner = 0; if let s = screen { panel.setFrameOrigin(PetHost.spots(s.visibleFrame)[0]) }; panel.orderFrontRegardless()
+        guard timer == nil else { return }; speaking = false; state.talks = false; stir = Date(); corner = 0; if let s = screen { panel.setFrameOrigin(PetHost.spots(s.visibleFrame)[0]) }; panel.orderFrontRegardless()
         let t = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in self?.live() }; t.tolerance = 0.05; RunLoop.main.add(t, forMode: .common); timer = t
     }
     /// Eve is about to click here: the pet looks at it.
     func look(at p: CGPoint) { target = (p, Date()) }
+    /// Eve has something to say: the pet flies to the top left, and the words come out of a bubble beside it. True if it's there to do that.
+    func speak(_ words: String?) -> Bool {
+        guard let w = words else { if speaking { speaking = false; quietAt = Date(); state.talks = false }; return false }
+        guard timer != nil, panel.isVisible, panel.isOnActiveSpace, let s = screen else { speaking = false; state.talks = false; return false }
+        mouthOff = Date().addingTimeInterval(PetHost.mouth(w)); if !state.talks { state.talks = true }; stir = Date()
+        if !speaking { speaking = true; fly(PetHost.perch(s.visibleFrame), 0.32) }; return true
+    }
+    /// How long its mouth moves for so many words.
+    static func mouth(_ s: String) -> Double { min(6, 0.8 + Double(s.split(separator: " ").count) * 0.16) }
+    /// Where it sits while it talks.
+    static func perch(_ v: CGRect) -> CGPoint { .init(x: v.minX + 6, y: v.maxY - 163) }
+    private func fly(_ p: CGPoint, _ secs: Double) {
+        moved = Date(); if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { panel.setFrameOrigin(p); return }
+        NSAnimationContext.runAnimationGroup { $0.duration = secs; $0.timingFunction = .init(name: .easeOut); panel.animator().setFrame(.init(origin: p, size: panel.frame.size), display: true) }
+    }
     private var screen: NSScreen? { m.home() ?? NSScreen.main }
     /// Where it likes to sit: bottom right, then bottom left, then higher up on the right.
     static func spots(_ v: CGRect) -> [CGPoint] { [.init(x: v.maxX - size - 14, y: v.minY + 10), .init(x: v.minX + 14, y: v.minY + 10), .init(x: v.maxX - size - 14, y: v.midY)] }
@@ -71,12 +87,14 @@ final class PetHost {
         if was, !busy, m.question == nil { done = now }; was = busy; if busy || m.hearing || m.question != nil { stir = now }
         let mood = Mood.now(busy: busy, acting: target.map { now.timeIntervalSince($0.when) < 1.5 } ?? false, hearing: m.hearing, question: m.question != nil, sinceDone: now.timeIntervalSince(done), sinceStir: now.timeIntervalSince(stir))
         if mood != state.mood { state.mood = mood }
-        if now.timeIntervalSince(moved) > 0.7 {
-            if let n = PetHost.dodge(corner, mouse: mouse, spots: spots) { corner = n; moved = now; NSAnimationContext.runAnimationGroup { $0.duration = 0.45; $0.timingFunction = .init(name: .easeInEaseOut); panel.animator().setFrameOrigin(spots[n]) } }
-            else if hypot(panel.frame.minX - spots[corner].x, panel.frame.minY - spots[corner].y) > 2 { panel.setFrameOrigin(spots[corner]) }        // the Dock or the screen changed
+        if state.talks, now > mouthOff { state.talks = false }
+        if speaking { let p = PetHost.perch(s.visibleFrame); if now.timeIntervalSince(moved) > 0.7, hypot(panel.frame.minX - p.x, panel.frame.minY - p.y) > 2 { fly(p, 0.32) } }
+        else if now.timeIntervalSince(moved) > 0.7, now.timeIntervalSince(quietAt) > 0.6 {
+            if let n = PetHost.dodge(corner, mouse: mouse, spots: spots) { corner = n; fly(spots[n], 0.45) }
+            else if hypot(panel.frame.minX - spots[corner].x, panel.frame.minY - spots[corner].y) > 2 { fly(spots[corner], 0.45) }        // back from talking, or the Dock or the screen changed
         }
         guard mood != .asleep else { return }
-        let f = panel.frame, to = target.flatMap { now.timeIntervalSince($0.when) < 1.5 ? CGPoint(x: $0.at.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - $0.at.y) : nil } ?? mouse, g = PetHost.gaze(from: .init(x: f.midX, y: f.midY), to: to)
+        let f = panel.frame, to = target.flatMap { now.timeIntervalSince($0.when) < 1.5 ? CGPoint(x: $0.at.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - $0.at.y) : nil } ?? (state.talks ? CGPoint(x: f.maxX + 200, y: f.midY) : mouse), g = PetHost.gaze(from: .init(x: f.midX, y: f.midY), to: to)
         if g != state.gaze { state.gaze = g }
     }
 }

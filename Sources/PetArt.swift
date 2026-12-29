@@ -4,6 +4,14 @@ import SwiftUI
 private struct GazeKey: EnvironmentKey { static let defaultValue: CGSize? = nil }
 extension EnvironmentValues { var petGaze: CGSize? { get { self[GazeKey.self] } set { self[GazeKey.self] = newValue } } }
 private func w(_ t: Double, _ s: Double, _ p: Double = 0) -> CGFloat { CGFloat(sin(t * s + p)) }
+private struct TalkKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var petTalks: Bool { get { self[TalkKey.self] } set { self[TalkKey.self] = newValue } } }
+/// Opens and closes while the pet talks.
+private struct PetMouth: View { var t: Double
+    @Environment(\.petTalks) private var on
+    var body: some View { let h: CGFloat = 3 + 8 * abs(w(t, 11)) * (0.55 + 0.45 * abs(w(t, 3.7)))
+        if on { Ellipse().fill(Color(red: 0.12, green: 0.02, blue: 0.2)).overlay(alignment: .bottom) { Ellipse().fill(.pink).frame(width: 7, height: h * 0.45) }.clipShape(Ellipse()).frame(width: 12, height: h).offset(x: 3, y: 8) } } }
+
 extension Mood {
     var glow: Color { switch self { case .listening: return .cyan; case .thinking: return Color(red: 0.7, green: 0.35, blue: 1); case .working: return Color(red: 0.2, green: 0.55, blue: 1); case .asking: return .orange; case .happy: return Color(red: 1, green: 0.35, blue: 0.65); case .awake: return .white; case .asleep: return .gray } }
     var pace: Double { switch self { case .asleep: return 0.4; case .awake: return 1; case .happy: return 2.2; case .working: return 2.4; default: return 1.4 } }
@@ -145,7 +153,7 @@ private struct Dragon: View { var mood: Mood, t: Double
             Ellipse().fill(RadialGradient(colors: [Color(red: 0.68, green: 0.42, blue: 1), Color(red: 0.36, green: 0.13, blue: 0.75), Color(red: 0.16, green: 0.05, blue: 0.4)], center: .init(x: 0.36, y: 0.25), startRadius: 2, endRadius: 44)).frame(width: 60, height: 56).shadow(color: mood.glow.opacity(0.75), radius: 9)
             Ellipse().fill(LinearGradient(colors: [.orange.opacity(0.9), .pink.opacity(0.8)], startPoint: .top, endPoint: .bottom)).frame(width: 32, height: 21).offset(y: 16)
             ForEach(0..<2, id: \.self) { n in Capsule().fill(.white.opacity(0.35)).frame(width: 20 - CGFloat(n) * 5, height: 1.6).offset(y: 14 + CGFloat(n) * 5) }
-            PetEyes(mood: mood, t: t, tint: mood == .asleep ? .gray : .yellow, gap: 11, k: 1.05).offset(y: -6)
+            PetEyes(mood: mood, t: t, tint: mood == .asleep ? .gray : .yellow, gap: 11, k: 1.05).offset(y: -6); PetMouth(t: t)
             if mood == .working || mood == .happy { ForEach(0..<7, id: \.self) { n in let f = CGFloat((t * 2.2 + Double(n) / 7).truncatingRemainder(dividingBy: 1)); Circle().fill([Color.yellow, .orange, .red][min(2, Int(f * 3))].opacity(Double(1 - f))).frame(width: 5 + 11 * f).blur(radius: 1).offset(x: -8 - 34 * f, y: 7 + 4 * w(t, 20, Double(n)) * f) } } }.offset(y: 4) } }
 
 struct PetArt: View { var kind: Int, mood: Mood, t: Double

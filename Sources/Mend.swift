@@ -118,6 +118,15 @@ enum Mend {
     /// Where a line break in the text is only a new line, and can never send or press anything.
     static func paper(_ bundle: String, role: String) -> Bool { papers.contains(bundle) && role == "AXTextArea" }
 
+    /// A table is typed in one go: a tab goes to the next cell, and a new line to the next row. Neither can send or press anything there.
+    static func sheet(_ bundle: String, dialog: Bool) -> Bool { !dialog && ["com.microsoft.Excel", "com.apple.iWork.Numbers"].contains(bundle) }
+    /// Words and the keys between them, in order: "a\tb\n" is a, tab, b, return.
+    static func cells(_ s: String) -> [(text: String, key: String)] {
+        var out: [(text: String, key: String)] = [], now = ""
+        for c in s.replacingOccurrences(of: "\r\n", with: "\n") { if c == "\t" || c == "\n" { out.append((now, c == "\t" ? "tab" : "return")); now = "" } else { now.append(c) } }
+        if !now.isEmpty { out.append((now, "")) }; return out
+    }
+
     /// A step in a few words, for what is still to be done.
     static func brief(_ s: [String: Any]) -> String {
         let k = s["do"] as? String ?? "", w = ["label", "text", "keys", "name", "url", "what"].lazy.compactMap { s[$0] as? String }.first { !$0.isEmpty }

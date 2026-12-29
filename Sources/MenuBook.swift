@@ -30,6 +30,8 @@ final class MenuBook: @unchecked Sendable {
     private static let tail = try! NSRegularExpression(pattern: #" (?:it|this|that|them|these|those|here|in here|(?:the|this|my) (?:document|doc|file|page|window|tab|text|selection|slide|layer|image|picture|photo|project|note|folder|song|track|app)|(?:in|from) the (?:[a-z]+ )?menu|command|option)$"#)
 
     static func match(_ s: String, _ all: [Native.Entry]) -> Native.Entry? {
+        // "Press 5" is a key or a button. A menu line that is only a number needs the rest of its name said.
+        let all = all.filter { $0.title.filter(\.isLetter).count > 1 }
         let said = Native.plain(Direct.trim(s)); guard !said.isEmpty, said.count < 50, said.split(separator: " ").count <= 7 else { return nil }
         func cut(_ r: NSRegularExpression, _ t: String) -> String { r.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "").trimmingCharacters(in: .whitespaces) }
         let v = cut(verb, said); var ways = [said]; for w in [v, cut(tail, said), cut(tail, v)] where !w.isEmpty && !ways.contains(w) { ways.append(w) }

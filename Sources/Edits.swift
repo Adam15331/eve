@@ -151,7 +151,9 @@ extension Tools {
             if d.boolValue {
                 let k: [URL] = (try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.creationDateKey], options: .skipsHiddenFiles)) ?? []
                 let made: [(String, Date)] = k.filter { Edits.film($0.path) }.map { ($0.path, (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) }
-                o += made.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 < $1.1 }.map { $0.0 }
+                // What eve made itself from these is not one of the clips.
+                let own = Set(r.all.flatMap(\.files)), raw = made.filter { !own.contains($0.0) && !own.contains(URL(fileURLWithPath: $0.0).resolvingSymlinksInPath().path) }
+                o += (raw.isEmpty ? made : raw).sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 < $1.1 }.map { $0.0 }
             }
             else { guard Edits.film(u.path) else { throw Fail("\"\(u.lastPathComponent)\" isn't a video this can edit. mp4, mov and m4v work.") }; o.append(u.path) }
         }

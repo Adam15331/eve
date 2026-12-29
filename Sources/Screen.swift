@@ -433,6 +433,7 @@ final class Screen {
         var l = Look()
         guard let app = Screen.frontApp else { l.problem = "No app is in front."; latest = l; return l }
         l.app = app.localizedName ?? "The app"; l.bundle = app.bundleIdentifier ?? ""; l.pid = app.processIdentifier
+        if l.bundle == Native.asker { l.problem = "The Mac is asking the user something, and only they can answer it."; latest = l; return l }
         if app != .current, Safety.offLimits.contains(l.bundle) { l.problem = "\(l.app) is off limits to eve."; latest = l; return l }
         let root = AXUIElementCreateApplication(l.pid), began = Date(), end = began.addingTimeInterval(seconds)
         // Electron apps show their contents only when asked. Other apps ignore this.
@@ -539,7 +540,7 @@ final class Screen {
 
     /// How long the last full reading took, and when it was. Big apps such as Word can take most of a second.
     private(set) var cost = 0.0, readAt = Date.distantPast
-    private var touched = Date.distantPast
+    private(set) var touched = Date.distantPast
     /// False if the last reading ran out of time and may have missed things.
     private var whole = false
     private var slow: Bool { cost > 0.25 }

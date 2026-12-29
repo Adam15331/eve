@@ -122,6 +122,9 @@ final class Brain {
     - Steps wait for the screen to load. If a result says nothing changed yet or it is still loading, don't look again: send the next steps, which wait for their buttons.
     - On a picture, click by x,y, one click at a time. Where read_screen shows little, such as a game, use screenshot.
     - Mark a click "optional" only if it gets a pop-up out of the way. Never mark a guess optional, nor a person, chat, file or item.
+    - In Excel and Numbers, type a whole table in one step: a tab between cells, a new line for each row, formulas and totals included. A new spreadsheet already has its first cell selected, so type straight away.
+    - To write an email, use open_url with mailto:name@example.com?subject=…&body=… (encoded, new lines as %0A; leave the address out if you don't know it). It opens filled in, in one step, and never sends. To change an email that is open, replace its text there.
+    - In PowerPoint, type all the bullets of a slide in one step, a new line for each. Its slide boxes are never listed: right after opening or cmd+n, take a screenshot and click the middle of each box by x,y. Cmd+shift+n makes the next slide, with its title and text boxes in the same places on every one, so plan them all together.
     - Before typing, click the box it goes in, by its likely name, also in a dialog that has just opened.
     - Take the quickest route: a direct web address, such as a site's search page, beats clicking through; a shortcut beats hunting for a button.
     - Notes, messages, songs and games live inside their apps: open the app. find_files is only for files.

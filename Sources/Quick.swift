@@ -88,6 +88,8 @@ enum Direct {
         if browser, let k = browsing[t] { return key(k) }
         // On a website, Save and full screen belong to the page. Word's Redo is Command-Y.
         if let k = anywhere[t], !(browser && ["cmd+s", "ctrl+cmd+f"].contains(k.0)) { return key(k.0 == "cmd+shift+z" && front.hasPrefix("com.microsoft.") ? ("cmd+y", k.1) : k) }
+        if Screen.sight, t.wholeMatch(of: #/(?:take|get|grab|make)? ?(?:a |me a )?(?:quick )?(?:screenshot|screen shot|picture of my screen)(?: (?:this|now|my screen|the screen|of my screen|of the screen|of this))?/#) != nil { return .act("snap", [:], "Taking a screenshot", "took a screenshot") }
+        if let n = Glow.level, let w = Glow.want(t, now: n) { return .act("glow", ["to": "\(w)"], "Changing the brightness", "changed the screen brightness") }
         if louder.contains(t) { return .act("volume", ["by": "12"], "Turning it up", "turned the volume up") }
         if quieter.contains(t) { return .act("volume", ["by": "-12"], "Turning it down", "turned the volume down") }
         // In a call, "mute" means the microphone.
@@ -100,7 +102,8 @@ enum Direct {
         if ["what time is it", "what's the time", "what is the time", "tell me the time"].contains(t) { return .answer("time") }
         if ["what day is it", "what's the date", "what is the date", "what's today's date", "what day is it today", "what is today's date", "what's the date today"].contains(t) { return .answer("date") }
         if let m = take(way, raw), !hits(more, m[1]), !hits(route, m[1]) { return web("https://www.google.com/maps/dir/?api=1&destination=", m[1], "Google Maps") }
-        if let a = Instant.answer(raw) { return .answer("=" + a) }
+        if let k = Timers.key(raw) { return .answer(k) }
+        if let a = Facts.answer(raw) ?? Instant.answer(raw) { return .answer("=" + a) }
         if let m = take(click, raw) {
             let l = m[1]; if !t.hasPrefix("click"), !t.hasPrefix("tap"), let k = keys[l.lowercased()] { return key((k, "pressed \(l)")) }
             guard l.split(separator: " ").count <= 4, !hits(vague, l), !hits(more, l), !l.contains("+"), !l.contains(","), l.rangeOfCharacter(from: .letters) != nil, !l.lowercased().hasSuffix(" key"), !l.lowercased().contains(" and ") else { return nil }
@@ -145,7 +148,7 @@ enum Direct {
         return (["youtube": "YouTube", "tiktok": "TikTok", "ebay": "eBay", "maps": "Google Maps"][k] ?? k.capitalized, p.1)
     }
     static func answer(_ k: String) -> String {
-        if k.hasPrefix("=") { return String(k.dropFirst()) }
+        if k.hasPrefix("=") { return String(k.dropFirst()) }; if k.hasPrefix("timer") { return Timers.shared.act(k) }
         let f = DateFormatter(); if k == "time" { f.timeStyle = .short } else { f.dateFormat = "EEEE, d MMMM yyyy" }
         return k == "time" ? "It's \(f.string(from: Date()))." : "It's \(f.string(from: Date()))."
     }
