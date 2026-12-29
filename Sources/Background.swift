@@ -549,8 +549,13 @@ extension Tools {
         let edge = before.items.map(\.frame).reduce(CGRect.null) { $0.union($1) }
         func far() -> [Item] {
             let all = screen.scan(1, all: true).items
-            return dir == "down" ? all.filter { $0.frame.minY > edge.maxY }.sorted { abs($0.frame.minY - edge.maxY - CGFloat(px)) < abs($1.frame.minY - edge.maxY - CGFloat(px)) }
-                : dir == "up" ? all.filter { $0.frame.maxY < edge.minY }.sorted { abs(edge.minY - $0.frame.maxY - CGFloat(px)) < abs(edge.minY - $1.frame.maxY - CGFloat(px)) } : []
+            let step = CGFloat(px)
+            func off(_ i: Item) -> CGFloat { let gap: CGFloat = dir == "down" ? i.frame.minY - edge.maxY : edge.minY - i.frame.maxY; return abs(gap - step) }
+            switch dir {
+            case "down": return all.filter { $0.frame.minY > edge.maxY }.sorted { off($0) < off($1) }
+            case "up": return all.filter { $0.frame.maxY < edge.minY }.sorted { off($0) < off($1) }
+            default: return []
+            }
         }
         guard b.hands.scroll(on, before, dir, px, far) else { throw b.over() }
         let l = await settle(before, grace: 0.3, cap: 1); return Done(effect("Scrolled.", before, l), l)

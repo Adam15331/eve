@@ -196,7 +196,18 @@ final class Tools {
         ahead = nil; hit = nil
         while n < 12, let s = await feed.next(n, stop: quit) {
             let kind = s["do"] as? String ?? "", opens = kind.hasPrefix("open_") || Native.kinds.contains(kind)
-            func stop(_ why: String, look: Bool = true, picture: Bool = false, soft: Bool = false) async -> Fail { let of = max(n + 1, await feed.total(stop: quit)); return Fail((said.isEmpty ? "" : said.joined(separator: "\n") + "\n") + "Stopped at step \(n + 1) of \(of) (\(kind)): \(why)" + (look && n + 1 < of ? " Not done yet: " + (n + 1..<of).compactMap { i in feed.peek(i).map { "\(i + 1) \(Mend.brief($0))" } }.joined(separator: "; ") + "." : ""), look: look, soft: soft, picture: picture, did: soft) }
+            // In small steps on purpose: as one expression, Xcode 26.3 gives up on it.
+            func stop(_ why: String, look: Bool = true, picture: Bool = false, soft: Bool = false) async -> Fail {
+                let of: Int = max(n + 1, await feed.total(stop: quit)), more: Bool = look && n + 1 < of
+                var text: String = said.isEmpty ? "" : said.joined(separator: "\n") + "\n"
+                text += "Stopped at step \(n + 1) of \(of) (\(kind)): \(why)"
+                if more {
+                    var left: [String] = []
+                    for i in (n + 1)..<of { if let next = feed.peek(i) { left.append("\(i + 1) \(Mend.brief(next))") } }
+                    text += " Not done yet: " + left.joined(separator: "; ") + "."
+                }
+                return Fail(text, look: look, soft: soft, picture: picture, did: soft)
+            }
             guard let tool = Tools.stepTool[kind] else { throw await stop("Unknown step. Use: " + Tools.stepKinds.sorted().joined(separator: ", ") + ".") }
             // Something the plan didn't expect: another app came forward, or a dialog would take the typing.
             if let l = last, !opens, kind != "wait_for" {

@@ -388,7 +388,11 @@ final class Screen {
         let ok = px.withUnsafeMutableBytes { b in CGContext(data: b.baseAddress, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 64, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0).map { $0.draw(i, in: CGRect(x: 0, y: 0, width: 64, height: 40)) } != nil }
         return ok ? px : nil
     }
-    static func differ(_ a: [UInt8], _ b: [UInt8]) -> Double { a.isEmpty || a.count != b.count ? 255 : Double(zip(a, b).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(a.count) }
+    static func differ(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        guard !a.isEmpty, a.count == b.count else { return 255 }
+        var sum = 0; for i in a.indices { sum += abs(Int(a[i]) - Int(b[i])) }
+        return Double(sum) / Double(a.count)
+    }
     /// For games and drawings: waits until the picture stops changing much, for a moment at most.
     func still(_ cap: Double = 0.6, stop: () -> Bool) async {
         if Back.here != nil { try? await Task.sleep(nanoseconds: 200_000_000); return }

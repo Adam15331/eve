@@ -108,7 +108,7 @@ enum Update {
     }
 }
 
-/// When to look, and when to change over.
+/// When to look, and when to change over. An open bar doesn't hold it up, since some people never close it.
 @MainActor final class Updater {
     static let shared = Updater()
     private var clock: Timer?, working = false, ready: (URL, Int)?, looked = Date.distantPast, byHand = false
@@ -119,13 +119,13 @@ enum Update {
     }
     /// Seconds since the keyboard, mouse or trackpad was last touched.
     private var still: Double { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
-    static func due(looked: Date, now: Date, still: Double, open: Bool, busy: Bool, saving: Bool) -> Bool { now.timeIntervalSince(looked) > 6 * 3600 && still > 120 && !open && !busy && !saving }
+    static func due(looked: Date, now: Date, still: Double, busy: Bool, saving: Bool) -> Bool { now.timeIntervalSince(looked) > 6 * 3600 && still > 120 && !busy && !saving }
     static func calm(open: Bool, busy: Bool, still: Double) -> Bool { !busy && (!open || still > 600) }
     private var busy: Bool { guard let m else { return true }; return m.busy || m.question != nil || m.tools.back != nil || m.teach.watching || m.login != nil }
     private func beat() {
         if ready != nil { change(); return }
         let p = ProcessInfo.processInfo
-        if Update.on, !working, Self.due(looked: looked, now: Date(), still: still, open: open(), busy: busy, saving: p.isLowPowerModeEnabled || p.thermalState.rawValue > 1) { look(byHand: false) }
+        if Update.on, !working, Self.due(looked: looked, now: Date(), still: still, busy: busy, saving: p.isLowPowerModeEnabled || p.thermalState.rawValue > 1) { look(byHand: false) }
     }
     func look(byHand: Bool) {
         if byHand { self.byHand = true; if ready != nil { change(); return } }
@@ -147,7 +147,8 @@ enum Update {
     }
     private func change() {
         guard let (new, n) = ready, byHand ? !busy : Update.on && Self.calm(open: open(), busy: busy, still: still) else { return }
+        // It comes back the way it was: with its bar open, or out of sight.
         let hand = byHand; ready = nil; byHand = false
-        if Update.handOver(new, Bundle.main.bundleURL, number: n, quiet: !hand) { Log.add("update installed"); NSApp.terminate(nil) } else { Log.add("update failed"); UserDefaults.standard.set(n, forKey: "updateBad") }
+        if Update.handOver(new, Bundle.main.bundleURL, number: n, quiet: !hand && !open()) { Log.add("update installed"); NSApp.terminate(nil) } else { Log.add("update failed"); UserDefaults.standard.set(n, forKey: "updateBad") }
     }
 }
