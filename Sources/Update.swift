@@ -6,6 +6,20 @@ import CryptoKit
 enum Update {
     static let key = "0+Blk82LCJXuKDbSIb3w+hp+3uz/jgj3w3JUoD/bT6k="
     static let page = "https://raw.githubusercontent.com/Adam15331/eve/main/RELEASE", files = "https://codeload.github.com/Adam15331/eve/tar.gz/refs/heads/main"
+    /// A few hundred bytes that name the newest change, never an old copy of it. Small enough to ask for every minute.
+    static let head = "https://github.com/Adam15331/eve.git/info/refs?service=git-upload-pack"
+    /// The newest change on the main branch, or nil if the answer is anything else.
+    static func change(_ d: Data) -> String? {
+        guard d.count < 200_000 else { return nil }
+        for l in String(decoding: d, as: UTF8.self).split(separator: "\n") where l.hasSuffix(" refs/heads/main") {
+            let s = String(l.dropLast(16).suffix(40)); if s.count == 40, s.allSatisfy({ $0.isASCII && ($0.isNumber || ("a"..."f").contains($0)) }) { return s }
+        }
+        return nil
+    }
+    static func latest() async throws -> String { guard let c = change(try await fetch(head, most: 200_000)) else { throw Fail("no answer") }; return c }
+    /// Both named by that one change, so the list and the files always belong together.
+    static func page(_ c: String) -> String { "https://raw.githubusercontent.com/Adam15331/eve/\(c)/RELEASE" }
+    static func files(_ c: String) -> String { "https://codeload.github.com/Adam15331/eve/tar.gz/\(c)" }
     struct Release: Equatable { let number: Int, files: [String: String] }
     struct Fail: Error { let why: String, bad: Bool; init(_ w: String, bad: Bool = false) { why = w; self.bad = bad } }
 
@@ -111,42 +125,47 @@ enum Update {
 /// When to look, and when to change over. An open bar doesn't hold it up, since some people never close it.
 @MainActor final class Updater {
     static let shared = Updater()
-    private var clock: Timer?, working = false, ready: (URL, Int)?, looked = Date.distantPast, byHand = false
+    private var clock: Timer?, working = false, ready: (URL, Int)?, next = Date.distantPast, seen: String?, heard = Date.distantPast, byHand = false
     private weak var m: Model?; private var open: () -> Bool = { true }
     func begin(_ m: Model, isOpen: @escaping () -> Bool) {
         guard Update.able else { return }
-        self.m = m; open = isOpen; clock = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in Task { @MainActor in Updater.shared.beat() } }; clock?.tolerance = 20
+        self.m = m; open = isOpen; clock = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in Task { @MainActor in Updater.shared.beat() } }; clock?.tolerance = 3
     }
     /// Seconds since the keyboard, mouse or trackpad was last touched.
     private var still: Double { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
-    static func due(looked: Date, now: Date, still: Double, busy: Bool, saving: Bool) -> Bool { now.timeIntervalSince(looked) > 6 * 3600 && still > 120 && !busy && !saving }
-    static func calm(open: Bool, busy: Bool, still: Double) -> Bool { !busy && (!open || still > 600) }
+    /// Every minute, or ten minutes after one that failed. Building waits for a game to end.
+    static func due(next: Date, now: Date, busy: Bool, saving: Bool, game: Bool) -> Bool { now >= next && !busy && !saving && !game }
+    /// Out of sight it changes over at once. With the bar open it waits for a short pause, so nobody is cut off while typing or talking.
+    static func calm(open: Bool, busy: Bool, still: Double, quiet: Double) -> Bool { !busy && (!open || still > 20 && quiet > 20) }
     private var busy: Bool { guard let m else { return true }; return m.busy || m.question != nil || m.tools.back != nil || m.teach.watching || m.login != nil }
     private func beat() {
+        if let m, m.hearing || !m.text.isEmpty { heard = Date() }
         if ready != nil { change(); return }
         let p = ProcessInfo.processInfo
-        if Update.on, !working, Self.due(looked: looked, now: Date(), still: still, busy: busy, saving: p.isLowPowerModeEnabled || p.thermalState.rawValue > 1) { look(byHand: false) }
+        if Update.on, !working, Self.due(next: next, now: Date(), busy: busy, saving: p.isLowPowerModeEnabled || p.thermalState.rawValue > 1, game: Keys.plays(NSWorkspace.shared.frontmostApplication)) { look(byHand: false) }
     }
     func look(byHand: Bool) {
         if byHand { self.byHand = true; if ready != nil { change(); return } }
         guard !working else { if byHand { m?.tell("I'm updating now. I'll close and reopen by myself.") }; return }
-        working = true; looked = Date()
+        working = true; next = Date().addingTimeInterval(55)
         Task { @MainActor in
             defer { working = false }
             do {
-                let r = try await Update.newest(); guard r.number > Update.number else { if self.byHand { m?.tell("You have the newest eve.") }; self.byHand = false; return }
-                if r.number == UserDefaults.standard.integer(forKey: "updateBad"), !self.byHand { return }        // it didn't work here; the next one may
+                let c = try await Update.latest(); if c == seen, !self.byHand { return }
+                let r = try await Update.newest(Update.page(c)); if r.number <= Update.number { seen = c }
+                guard r.number > Update.number else { if self.byHand { m?.tell("You have the newest eve.") }; self.byHand = false; return }
+                if r.number == UserDefaults.standard.integer(forKey: "updateBad"), !self.byHand { seen = c; return }        // it didn't work here; the next one may
                 if self.byHand { m?.tell("Getting the new eve. It takes a few minutes, then I'll close and reopen by myself.") }
-                Log.add("update found"); ready = (try await Update.build(r, app: Bundle.main.bundleURL), r.number); Log.add("update ready"); change()
+                Log.add("update found"); ready = (try await Update.build(r, files: Update.files(c), app: Bundle.main.bundleURL), r.number); Log.add("update ready"); change()
             } catch {
-                Log.add("update failed"); let bad = (error as? Update.Fail)?.bad == true, n = (try? await Update.newest())?.number
+                next = Date().addingTimeInterval(600); if !((error as? Update.Fail)?.why == "no answer") { Log.add("update failed") }; let bad = (error as? Update.Fail)?.bad == true, n = (try? await Update.newest())?.number
                 if bad, let n { UserDefaults.standard.set(n, forKey: "updateBad") }
                 if self.byHand { m?.tell(bad ? "The new eve didn't build on this Mac, so I kept this one." : "I couldn't get the new eve. Check your internet and try again.") }; self.byHand = false
             }
         }
     }
     private func change() {
-        guard let (new, n) = ready, byHand ? !busy : Update.on && Self.calm(open: open(), busy: busy, still: still) else { return }
+        guard let (new, n) = ready, byHand ? !busy : Update.on && Self.calm(open: open(), busy: busy, still: still, quiet: Date().timeIntervalSince(heard)) else { return }
         // It comes back the way it was: with its bar open, or out of sight.
         let hand = byHand; ready = nil; byHand = false
         if Update.handOver(new, Bundle.main.bundleURL, number: n, quiet: !hand && !open()) { Log.add("update installed"); NSApp.terminate(nil) } else { Log.add("update failed"); UserDefaults.standard.set(n, forKey: "updateBad") }

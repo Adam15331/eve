@@ -13,11 +13,13 @@ enum UpdateTests {
         for (w, x) in [("a changed file", s.replacingOccurrences(of: "aaaa  build.sh", with: "aaab  build.sh")), ("a changed number", s.replacingOccurrences(of: "eve 7", with: "eve 8")), ("an added file", s + "\(h)  Sources/Bad.swift\n"), ("a missing line", s.components(separatedBy: "\n").dropLast(2).joined(separator: "\n") + "\n"), ("no signature", s.replacingOccurrences(of: #" \S+=\n"#, with: "\n", options: .regularExpression)), ("a web page", "<html>404</html>\n"), ("nothing", "")] { t("refused: \(w)", Update.read(Data(x.utf8), key: pub) == nil) }
         for f in ["../build.sh", "/etc/hosts", "Sources/../../x.swift", "Sources/a/b.swift", "Sources/x.sh", "Sources/x.swift ", ".zshrc", "build.sh"] { t("refused even when signed: \(f)", Update.read(made("7", fine + [f]), key: pub) == nil) }
         for n in ["0", "-1", "07", "+7", "x"] { t("not a release number: \(n)", Update.read(made(n, fine), key: pub) == nil) }
-        let now = Date(), old = now.addingTimeInterval(-7 * 3600)
-        func due(_ l: Date, _ st: Double = 300, busy: Bool = false, saving: Bool = false) -> Bool { MainActor.assumeIsolated { Updater.due(looked: l, now: now, still: st, busy: busy, saving: saving) } }
-        t("looks when nobody is at the Mac", due(old)); t("not while they use the Mac", !due(old, 5)); t("not in the middle of a job", !due(old, busy: true)); t("not in Low Power Mode", !due(old, saving: true)); t("not again within six hours", !due(now.addingTimeInterval(-3600)))
-        func calm(_ o: Bool, _ b: Bool, _ s: Double) -> Bool { MainActor.assumeIsolated { Updater.calm(open: o, busy: b, still: s) } }
-        t("changes over only when out of use", calm(false, false, 0) && !calm(true, false, 60) && calm(true, false, 700) && !calm(false, true, 9999))
+        let now = Date()
+        func due(_ wait: Double = 0, busy: Bool = false, saving: Bool = false, game: Bool = false) -> Bool { MainActor.assumeIsolated { Updater.due(next: now.addingTimeInterval(wait), now: now, busy: busy, saving: saving, game: game) } }
+        t("looks while the Mac is in use", due()); t("not before a minute is over", !due(5)); t("not in the middle of a job", !due(busy: true)); t("not in Low Power Mode", !due(saving: true)); t("not during a game", !due(game: true))
+        func calm(_ o: Bool, _ b: Bool, _ s: Double, _ q: Double = 999) -> Bool { MainActor.assumeIsolated { Updater.calm(open: o, busy: b, still: s, quiet: q) } }
+        t("out of sight it changes over at once", calm(false, false, 0)); t("open, it waits for a pause", !calm(true, false, 5) && calm(true, false, 30)); t("not while someone talks or has typed something", !calm(true, false, 30, 3)); t("never in a job", !calm(false, true, 9999) && !calm(true, true, 9999))
+        let sha = String(repeating: "0a", count: 20), said = "001e# service=git-upload-pack\n0000015b\(sha) HEAD\0multi_ack\n003d\(sha) refs/heads/main\n0000"
+        t("the newest change is read", Update.change(Data(said.utf8)) == sha); t("anything else isn't", Update.change(Data("<html>".utf8)) == nil && Update.change(Data(said.replacingOccurrences(of: "0a0a", with: "../x").utf8)) == nil && Update.change(Data("003d\(sha) refs/heads/other\n".utf8)) == nil)
         #if !SHARED
         t("a private copy never updates itself", !Update.able)
         #endif
