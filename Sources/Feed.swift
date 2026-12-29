@@ -8,6 +8,9 @@ final class Feed: @unchecked Sendable {
     private(set) var broken = false        // the connection dropped before the plan was finished
 
     init() {}
+    #if ASKS
+    var whole: String { lock.withLock { String(decoding: raw, as: UTF8.self) } }
+    #endif
     private var closes = false
     init(_ l: [[String: Any]], done: Bool = false) { list = l; ended = true; closes = done }
 

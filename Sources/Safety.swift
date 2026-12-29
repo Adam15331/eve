@@ -620,6 +620,10 @@ enum Safety {
     /// "I'm not a robot" is for a person to answer, whoever asks.
     static let robot = rx(#"\b(?:i(?:'m| am) not a robot|i(?:'m| am) (?:a )?human|re?captcha|hcaptcha|verify (?:that )?you(?:'re| are) (?:a )?human|(?:check|confirm|prove) (?:that )?you(?:'re| are) (?:a )?(?:human|not a robot))\b"#)
     private static let till = rx(#"\b(?:card|cvv|amount|offer|bid|price|pay|coupon|tip)\b"#)
+    /// The big box of an email, however its page puts the name: once, twice, or with help on the keys after it.
+    private static let letter = rx(#"^\s*(?:ax\w+\s+)?message body(?:\s+message body)*\s*(?:,? press .*)?$"#)
+    /// An email written for the user to look at. Opening one never sends it.
+    static func email(_ s: String) -> Bool { s.lowercased().hasPrefix("mailto:") }
     /// `focus` is the name of whatever Return or Space would press: a dialog's main button, or the control with the keyboard. For a text box it is the box's own name.
     static func key(_ key: String, mods: Set<String>, bundle: String, focusIsSearch: Bool, focusIsText: Bool, draft: String, role: String = "", dialog: Bool = false, alert: String? = nil, focus: String = "", intent: Intent = .none) -> Verdict {
         if offLimits.contains(bundle) { return .refuse("eve isn't allowed to press keys in this app.") }
@@ -633,7 +637,8 @@ enum Safety {
             let text = alert ?? ""; if text.isEmpty { return intent.pays || intent.plans || !intent.wanted.isDisjoint(with: [.trash, .erase, .uninstall, .discard, .money]) ? .ask("Press \(n)? Its message can't be read.") : .refuse("There is a message in front that can't be read here, so \(n) could do anything. Look at it with screenshot and click the right button yourself.") }
             return click(bundle: bundle, label: focus.isEmpty ? "OK" : focus, described: "Answer the message", role: "AXButton", alert: text, intent: intent)
         }
-        if cmd, key == "d", dialog { return need(.discard, "Close without saving?") }
+        // In a window for saving or opening a file, Command-D goes to the Desktop. Only a question about unsaved work takes it as "Don't Save".
+        if cmd, key == "d", dialog { let a = alert ?? ""; return rx(#"\b(?:save as|where|tags|export as|look in|file format)\s*:"#).hits(a) && !rx(#"\b(?:do you want|don'?t save|save (?:the|your) changes|keep this)\b"#).hits(a) && !unsaved.hits(a) ? .allow : need(.discard, "Close without saving?") }
         // Return and Space press whichever button is selected.
         if enter || key == "space", !focusIsText, pressable.contains(role), role != "AXImage" {
             if focus.isEmpty { return .refuse("I can't tell which button is selected. Click the button itself instead.") }
@@ -641,8 +646,10 @@ enum Safety {
         }
         if enter {
             if ["com.apple.mobilephone", "com.apple.FaceTime", "us.zoom.xos"].contains(bundle), !focusIsSearch, !intent.wants(.send) { return need(.call, "Start this call?") }
+            // In Mail and Outlook a plain Return never sends, wherever the cursor is. On a button it was dealt with above.
+            if ["com.apple.mail", "com.microsoft.Outlook"].contains(bundle), mods.isEmpty, !dialog, focusIsText || ["AXWebArea", "AXGroup", "AXScrollArea"].contains(role) { return .allow }
             // In the body of an email a plain Return is a new line. Command and Return, which sends, is asked about below.
-            if bundle == "com.apple.mail" || isBrowser(bundle), focusIsText, mods.isEmpty, focus.trimmingCharacters(in: .whitespaces).lowercased() == "message body" { return .allow }
+            if bundle == "com.apple.mail" || isBrowser(bundle), focusIsText, mods.isEmpty, letter.hits(focus) { return .allow }
             // A box for a name, a link or a place to go is not where messages are written.
             if messaging.contains(bundle), !focusIsSearch, !(seeker.hits(focus) && !composer.hits(focus) && role != "AXTextArea") { return need(.send, draft.isEmpty ? "Send this message?" : "Send “\(few(draft))”?") }
             if (cmd || mods.contains("ctrl")), !undoable.contains(bundle) { return need(.send, "Send this?") }

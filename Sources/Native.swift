@@ -75,7 +75,9 @@ enum Native {
     static func file(_ op: String, _ path: String, _ to: String) throws -> String {
         let fm = FileManager.default
         if op == "new_folder" {
-            let u = try place(path, main: true); if fm.fileExists(atPath: u.path) { throw Fail("\"\(u.lastPathComponent)\" is there already.") }
+            // "In ~/Desktop, called school" comes in both ways.
+            var d: ObjCBool = false; let inside = !to.isEmpty && !to.contains("/") && fm.fileExists(atPath: (path as NSString).expandingTildeInPath, isDirectory: &d) && d.boolValue
+            let u = try place(inside ? (path as NSString).appendingPathComponent(to) : path, main: true); if fm.fileExists(atPath: u.path) { throw Fail("\"\(u.lastPathComponent)\" is there already.") }
             try fm.createDirectory(at: u, withIntermediateDirectories: true); return "Made the folder \"\(u.lastPathComponent)\"."
         }
         let a = try place(path); guard fm.fileExists(atPath: a.path) else { throw Fail("\"\(a.lastPathComponent)\" isn't there. Use find_files to get its path.") }
@@ -109,6 +111,13 @@ enum Native {
 
     // MARK: Reminders and calendar
     private static let store = EKEventStore()
+    /// Shows macOS's own questions, such as whether eve may use Notes.
+    static let asker = "com.apple.UserNotificationCenter"
+    #if TESTING
+    static var pretendAsk = false
+    #endif
+    static var asks: (String?) -> Void = { _ in }
+    static var asking: Bool { (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).contains { $0[kCGWindowOwnerName as String] as? String == "UserNotificationCenter" } }
     #if TESTING
     static var fake: ((String) -> Void)?
     #endif
@@ -116,6 +125,7 @@ enum Native {
         #if TESTING
         if let fake { return fake("remind \(text) \(when.map { said($0.date, day: $0.day) } ?? "-")") }
         #endif
+        if EKEventStore.authorizationStatus(for: .reminder) == .notDetermined { asks("Press Allow so I can add reminders.") }; defer { asks(nil) }
         guard (try? await store.requestFullAccessToReminders()) == true else { throw Fail("eve isn't allowed to use Reminders. The user can allow it in System Settings, under Privacy, Reminders. Otherwise do it in the Reminders app.") }
         let r = EKReminder(eventStore: store); r.title = text; guard let c = store.defaultCalendarForNewReminders() else { throw Fail("There is no list for reminders yet. Use the Reminders app.") }; r.calendar = c
         if let w = when { r.dueDateComponents = Calendar.current.dateComponents(w.day ? [.year, .month, .day] : [.year, .month, .day, .hour, .minute], from: w.date); if !w.day { r.addAlarm(EKAlarm(absoluteDate: w.date)) } }
@@ -125,6 +135,7 @@ enum Native {
         #if TESTING
         if let fake { return fake("event \(text) \(said(from.date, day: from.day)) \(until.map { said($0, day: false) } ?? "-")") }
         #endif
+        if EKEventStore.authorizationStatus(for: .event) == .notDetermined { asks("Press Allow so I can add to your calendar.") }; defer { asks(nil) }
         guard (try? await store.requestWriteOnlyAccessToEvents()) == true else { throw Fail("eve isn't allowed to use Calendar. The user can allow it in System Settings, under Privacy, Calendars. Otherwise do it in the Calendar app.") }
         let e = EKEvent(eventStore: store); e.title = text; e.startDate = from.date; e.isAllDay = from.day; e.endDate = until ?? (from.day ? from.date : from.date.addingTimeInterval(3600)); e.calendar = store.defaultCalendarForNewEvents
         guard e.calendar != nil else { throw Fail("There is no calendar yet. Use the Calendar app.") }; try store.save(e, span: .thisEvent)
@@ -144,9 +155,10 @@ enum Native {
         if let fake { return fake("tell \(app) \(words.joined(separator: "|"))") }
         #endif
         let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = lines.flatMap { ["-e", $0] } + ["--"] + words; p.standardOutput = o; p.standardError = o
-        try p.run(); let end = Date().addingTimeInterval(60)
+        try p.run(); let end = Date().addingTimeInterval(90), slow = Date().addingTimeInterval(0.8); var told = false; defer { if told { asks(nil) } }
         while p.isRunning {        // the app may be busy, or macOS may be asking the user something. Stop still works.
             if stop() { p.terminate(); throw Fail(Tools.halted) }; if Date() > end { p.terminate(); throw Fail("\(app) didn't answer. Do it by clicking.") }
+            if !told, Date() > slow, asking { told = true; asks("Press Allow so I can use \(app).") }
             usleep(15_000)
         }
         let d = o.fileHandleForReading.readDataToEndOfFile()

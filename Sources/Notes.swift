@@ -34,7 +34,7 @@ struct NoteView: View {
                     else if m.needSignIn { choice(m.signingIn ? "Open the page again" : "Sign in", main: true) { m.signIn() } }
                 } }.onTapGesture { if !m.needSignIn && m.noteButton == nil { m.clearNote() } }
             }
-        }.padding(22).fixedSize()
+        }.padding(22).overlay(alignment: .topLeading) { if m.bubble { Point().fill(.black).frame(width: 17, height: 20).offset(x: 9, y: 35) } }.fixedSize()
     }
     private func words(_ s: String) -> some View { let z = Fit.size(s, max: s.count > 420 ? 640 : Self.widest); return Text(s).frame(width: z.width, alignment: .leading).frame(minHeight: z.height).fixedSize(horizontal: false, vertical: true) }
     @ViewBuilder private func words(_ s: String, _ detail: String?) -> some View {
@@ -45,6 +45,9 @@ struct NoteView: View {
     }
 }
 
+/// The point of the speech bubble, towards the pet on its left.
+struct Point: Shape { func path(in r: CGRect) -> Path { Path { p in p.move(to: .init(x: r.maxX, y: r.minY)); p.addQuadCurve(to: .init(x: r.minX, y: r.midY + 3), control: .init(x: r.midX + 1, y: r.midY - 1)); p.addQuadCurve(to: .init(x: r.maxX, y: r.maxY), control: .init(x: r.midX, y: r.maxY - 3)); p.closeSubpath() } } }
+
 /// The note always sits at the top left of the screen.
 /// Takes clicks without ever taking the keyboard away from the user's app.
 final class ClickHost<V: View>: NSHostingView<V> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
@@ -52,6 +55,8 @@ final class QuietPanel: NSPanel { override var canBecomeKey: Bool { false } }
 
 final class NotePanel {
     let panel: NSPanel; private let host: NSHostingView<NoteView>; private let m: Model; private var shown = ""
+    /// Tells the pet what is being said (nil when it's over), and answers whether it is there to say it.
+    var pet: (String?) -> Bool = { _ in false }
     init(_ m: Model) {
         self.m = m; host = ClickHost(rootView: NoteView(m: m)); host.sizingOptions = [.intrinsicContentSize]
         panel = QuietPanel(contentRect: .init(x: 0, y: 0, width: 200, height: 90), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -61,20 +66,32 @@ final class NotePanel {
     func update() {
         let now = m.question ?? m.card?.text ?? m.note ?? ""
         if now.isEmpty {
-            guard !shown.isEmpty else { return }
+            _ = pet(nil); guard !shown.isEmpty else { return }
             if m.leaveNow { m.leaveNow = false; shown = ""; panel.orderOut(nil); return }
             shown = ""; NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; panel.animator().alphaValue = 0 }) { if self.shown.isEmpty { self.panel.orderOut(nil) } }
             return
         }
+        let fresh = shown.isEmpty || !panel.isVisible, new = shown.isEmpty; if now != shown || fresh { let b = pet(now); if b != m.bubble { m.bubble = b } }
         host.layoutSubtreeIfNeeded(); let z = host.fittingSize
         guard let home = (m.home() ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
-        let fresh = shown.isEmpty || !panel.isVisible, f = NotePanel.spot(z, home); shown = now
+        let f = NotePanel.spot(z, home, beside: m.bubble); shown = now
         if fresh { panel.alphaValue = 0 }
         if panel.frame != f { panel.setFrame(f, display: true) }
+        if fresh, new, m.bubble, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { panel.orderFrontRegardless(); grow(); return }
         if fresh { panel.orderFrontRegardless(); NSAnimationContext.runAnimationGroup { $0.duration = 0.12; panel.animator().alphaValue = 1 } }
     }
+    /// The bubble opens out of its point, as the pet gets there.
+    private func grow() {
+        panel.alphaValue = 1; host.wantsLayer = true; guard let l = host.layer else { return }
+        let h = host.bounds.height, at = CGPoint(x: 12, y: host.isFlipped ? 46 : h - 46)
+        func t(_ k: CGFloat) -> CATransform3D { let a = CGPoint(x: l.anchorPoint.x * l.bounds.width, y: l.anchorPoint.y * l.bounds.height), dx = at.x - a.x, dy = at.y - a.y; return CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(dx, dy, 0), k, k, 1), -dx, -dy, 0) }
+        let s = CAKeyframeAnimation(keyPath: "transform"); s.values = [t(0.05), t(1.04), t(1)].map { NSValue(caTransform3D: $0) }; s.keyTimes = [0, 0.7, 1]
+        let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = 0; o.toValue = 1; o.duration = 0.1
+        for a in [s, o] as [CAAnimation] { a.beginTime = l.convertTime(CACurrentMediaTime(), from: nil) + 0.22; a.fillMode = .backwards; a.timingFunction = .init(name: .easeOut) }; s.duration = 0.24
+        l.add(s, forKey: "grow"); l.add(o, forKey: "fade")
+    }
     /// Always the same place: the top left of the screen, just below the height of the bar. Longer notes grow down from there. The view has 22 points of clear edge for its shadow.
-    static func spot(_ z: CGSize, _ s: CGRect) -> CGRect { CGRect(x: (s.minX + 4).rounded(), y: max(s.minY, s.maxY - 58 - z.height).rounded(), width: z.width, height: z.height) }
+    static func spot(_ z: CGSize, _ s: CGRect, beside: Bool = false) -> CGRect { CGRect(x: (s.minX + (beside ? PetHost.size - 6 : 4)).rounded(), y: max(s.minY, s.maxY - 58 - z.height).rounded(), width: z.width, height: z.height) }
     /// The front app's window, or the whole screen if there isn't a good one.
     static func workArea(_ home: NSScreen?) -> CGRect {
         let top = NSScreen.screens.first?.frame.maxY ?? 0

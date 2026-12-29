@@ -39,6 +39,8 @@ final class Model: ObservableObject {
     var allowed: () -> Void = {}
     /// A smaller line under the note.
     @Published var noteDetail: String?
+    /// The note is a speech bubble, because the pet is there to say it.
+    @Published var bubble = false
     @Published var card: Guide.Card? { didSet { changed() } }
     private var answer: CheckedContinuation<Bool, Never>?
     var refocus: () -> Void = {}
@@ -431,7 +433,7 @@ final class Model: ObservableObject {
     indirect enum Quick: Equatable {
         /// `open`: the words could go on, so the sentence gets its usual time to end.
         case act(String, [String: String], String, String, open: Bool = false), answer(String)
-        var whole: Bool { if case .act(_, _, _, _, let o) = self { return !o }; if case .answer(let k) = self { return !k.hasPrefix("=") }; if case .several = self { return false }; return true }
+        var whole: Bool { if case .act(_, _, _, _, let o) = self { return !o }; if case .answer(let k) = self { return !k.hasPrefix("=") && !k.hasPrefix("timer") }; if case .several = self { return false }; return true }
         case app(String), fresh(String), site(String, String), scroll(String), back, several([Quick]) }
     private static let sites: [String: (String, String)] = [
         "youtube": ("YouTube", "https://www.youtube.com"), "google": ("Google", "https://www.google.com"), "gmail": ("Gmail", "https://mail.google.com"), "googlemaps": ("Google Maps", "https://www.google.com/maps"),
@@ -590,8 +592,9 @@ final class Model: ObservableObject {
             let bad = r["isError"] as? Bool == true; self.fast -= 1; if self.fast == 0 { self.busy = false }; Log.add(bad ? "fast failed" : "fast done", Date().timeIntervalSince(started))
             let why = ((r["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
             if let b = self.tools.back { if self.handsOver(b) { self.brain.news = self.brain.news.replacingOccurrences(of: line, with: ""); return }; if !bad { self.tell(did.prefix(1).uppercased() + did.dropFirst().replacingOccurrences(of: " in the browser", with: "") + " in the background."); return } }
+            if tool == "snap", !bad { self.tell(why) }
             guard bad, !why.contains("said no"), !why.contains("pressed Stop") else { return }; self.brain.news = self.brain.news.replacingOccurrences(of: line, with: "")
-            if tool != "open_app", tool != "open_url", !["new_document", "volume", "quit_app", "open_place", "appearance"].contains(tool), !Screen.trusted { return }        // the permission note is up, and repeats this once it is on
+            if tool != "open_app", tool != "open_url", !["new_document", "volume", "glow", "snap", "quit_app", "open_place", "appearance"].contains(tool), !Screen.trusted { return }        // the permission note is up, and repeats this once it is on
             self.brain.send(words)
         }
     }
@@ -600,6 +603,7 @@ final class Model: ObservableObject {
     private func warmBrain() { if !needSignIn, !locked { brain.warm() } }
     func submit(_ s: String, other: String = "", spoken: Bool = false) {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !locked else { return }
+        if !teach.watching, let two = Timers.split(t) { let s = Timers.shared.act(two.key); submit(two.rest, spoken: spoken); tools.receipt = s; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if self.note == nil { self.tell(s) } }; return }
         setup.stepAside(); if teach.take(t, spoken: spoken) { brain.drop(); text = ""; quiet(); return }
         if Model.stops(t) || busy && Model.cancels(t) { let on = busy || question != nil || tools.back != nil; stop(); text = ""; quiet(); if !on { say("Nothing to stop") }; return }
         if Model.clears(t) { brain.drop(); clearNote(); clearMarks(); text = ""; quiet(); return }
@@ -723,8 +727,12 @@ final class Panel: NSPanel {
         m.tools.mark = { p, n in let mine = Tools.mine; DispatchQueue.main.async { if !self.m.tools.stopped, mine == nil || mine == self.m.tools.epoch { self.overlay.mark(p, n) } } }
         m.tools.highlight = { p in DispatchQueue.main.async { self.flash(p); self.pet.look(at: p) } }
         m.tools.ownFrames = { DispatchQueue.main.sync { self.inWay.map { self.flip($0.frame) } } }
+        // macOS is asking the user something only they can answer: say so, and take it back afterwards.
+        let asks = { (s: String?) in DispatchQueue.main.async { if let s { self.asking = s; self.m.tell(s, stay: true) } else if self.m.note == self.asking, !self.asking.isEmpty { self.asking = ""; self.m.clearNote() } } }
+        m.tools.asks = asks; Native.asks = asks
+        Timers.shared.begin { s in DispatchQueue.main.async { self.m.tell(s, answer: true); for n in 0..<5 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(n) * 1.3) { if self.m.note == s { NSSound(named: "Glass")?.play() } } } } }
         m.tools.need = { n in DispatchQueue.main.async { self.m.need(n, again: true) } }
-        notes = NotePanel(m); m.home = { [weak self] in self?.panel.screen }
+        notes = NotePanel(m); notes.pet = { [weak self] in self?.pet?.speak($0) ?? false }; m.home = { [weak self] in self?.panel.screen }
         m.changed = { [weak self] in DispatchQueue.main.async { self?.notes.update() } }
         // Leaving the screen for an instant is what really hands the keyboard back to the user's app.
         m.refocus = { [weak self] in guard let p = self?.panel, p.isVisible, p.isKeyWindow else { return }; p.makeFirstResponder(nil); p.typing = false; p.orderOut(nil); p.orderFrontRegardless(); if NSApp.isActive { Model.front(self?.lastApp ?? "") } }
@@ -759,6 +767,9 @@ final class Panel: NSPanel {
         if let r = UserDefaults.standard.dictionary(forKey: "resume"), let t = r["ask"] as? String, let at = r["at"] as? Date {
             Model.forget(); if Date().timeIntervalSince(at) < 600 { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.m.resume(t, in: r["app"] as? String ?? "") } }
         }
+        #if ASKS
+        if let f = ProcessInfo.processInfo.environment["JARVIS_ASKS"] { AskTests.follow(self, URL(fileURLWithPath: f)) }
+        #endif
         #if TESTING
         if let t = ProcessInfo.processInfo.environment["JARVIS_SAY"] { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.m.submit(t) } }
         let env = ProcessInfo.processInfo.environment
@@ -766,7 +777,7 @@ final class Panel: NSPanel {
         if let pic = env["JARVIS_PIC"] {
             let f = panel.screen!.frame, back = NSPanel(contentRect: f, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             back.contentView = NSHostingView(rootView: HStack(spacing: 0) { Color.white; LinearGradient(colors: [.orange, .pink, .indigo], startPoint: .top, endPoint: .bottom) }.ignoresSafeArea()); back.ignoresMouseEvents = true
-            back.level = .init(NSWindow.Level.statusBar.rawValue - 2); back.orderFrontRegardless()
+            back.level = .init(NSWindow.Level.floating.rawValue - 1); back.orderFrontRegardless()
             for (n, t) in (env["JARVIS_PICAT"] ?? "3").split(separator: ",").enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + Double(t)!) { Task { @MainActor in
                 do {
                     let c: SCShareableContent = try await withCheckedThrowingContinuation { k in SCShareableContent.getCurrentProcessShareableContent { c, e in if let c { k.resume(returning: c) } else { k.resume(throwing: e!) } } }
@@ -844,7 +855,7 @@ w.sendEvent(e) } }
     private func sleepy() { m.voice.stop(); if wanted, !m.busy { hide() } }
     /// Every window of eve's that a click could land on: the bar, its note, the phone's code and the teaching bar. The dragon, the pointer and the marks let clicks through.
     private var inWay: [NSWindow] { NSApp.windows.filter { ($0 is Panel || $0 is QuietPanel) && $0.isVisible && !$0.ignoresMouseEvents } }
-    private var aside: [NSWindow] = []
+    private var aside: [NSWindow] = [], asking = ""
     func flip() { wanted ? hide() : show() }
     func show() { wanted = true; pet?.show(true); place(); panel.typing = true; panel.makeKeyAndOrderFront(nil); NotificationCenter.default.post(name: .init("JarvisFocus"), object: nil); m.warm(); listen(); m.tools.screen.live.start() }
     var ready = false

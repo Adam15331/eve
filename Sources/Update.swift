@@ -137,7 +137,7 @@ enum Update {
     static func due(next: Date, now: Date, busy: Bool, saving: Bool, game: Bool) -> Bool { now >= next && !busy && !saving && !game }
     /// Out of sight it changes over at once. With the bar open it waits for a short pause, so nobody is cut off while typing or talking.
     static func calm(open: Bool, busy: Bool, still: Double, quiet: Double) -> Bool { !busy && (!open || still > 20 && quiet > 20) }
-    private var busy: Bool { guard let m else { return true }; return m.busy || m.question != nil || m.tools.back != nil || m.teach.watching || m.login != nil }
+    private var busy: Bool { guard let m else { return true }; return m.busy || Timers.shared.on || m.question != nil || m.tools.back != nil || m.teach.watching || m.login != nil }
     private func beat() {
         if let m, m.hearing || !m.text.isEmpty { heard = Date() }
         if ready != nil { change(); return }

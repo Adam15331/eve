@@ -10,6 +10,51 @@ final class Tools {
     var mark: (CGPoint, String) -> Void = { _, _ in }
     var ownFrames: () -> [CGRect] = { [] }
     var need: (Model.Need) -> Void = { _ in }
+    /// Says that macOS is waiting for the user, or takes that back.
+    var asks: (String?) -> Void = { _ in }
+    /// The app this job is going on in.
+    private var work: (pid: pid_t, epoch: Int) = (0, -1)
+    private func worked(_ l: Look?) { if Back.here == nil, let l, l.pid != 0, l.pid != getpid(), l.bundle != Native.asker { lock.withLock { work = (l.pid, _epoch) } } }
+    /// Whether the user, and not the job itself, brought another app forward since eve last did something.
+    static func strayed(front: pid_t, work: pid_t, own: pid_t, user: Date, eve: Date) -> Bool { work != 0 && front != 0 && front != work && front != own && user > eve }
+    /// The user went to another app halfway. Nothing may be typed or clicked in there: eve waits until they pause, then goes back to where the job is.
+    func regain() async throws {
+        #if TESTING
+        if screen.fakeDo != nil || Screen.practice { return }
+        #endif
+        let w = lock.withLock { work.epoch == _epoch ? work.pid : 0 }
+        guard Back.here == nil, w != 0, let app = NSRunningApplication(processIdentifier: w), !app.isTerminated, let id = app.bundleIdentifier, Screen.frontApp?.bundleIdentifier != Native.asker,
+              Tools.strayed(front: Screen.frontApp?.processIdentifier ?? 0, work: w, own: getpid(), user: Screen.lastUserInput, eve: screen.touched) else { return }
+        Log.add("user went elsewhere"); note("Waiting for you"); let end = Date().addingTimeInterval(120)
+        while Date().timeIntervalSince(Screen.lastUserInput) < 2.5 { try live(); if Date() > end { throw Fail("The user is busy in another app. Stop here, and say it can go on when they're ready.") }; try? await Task.sleep(nanoseconds: 100_000_000) }
+        if Screen.frontApp?.processIdentifier == w { return }
+        DispatchQueue.main.async { Model.front(id) }; let by = Date().addingTimeInterval(3)
+        while Screen.frontApp?.processIdentifier != w { try live(); if Date() > by { throw Fail("\(app.localizedName ?? "The app") didn't come back to the front. Open it again first.") }; try? await Task.sleep(nanoseconds: 40_000_000) }
+        try? await Task.sleep(nanoseconds: 200_000_000); _ = screen.scan()
+    }
+    /// Which of the user's three everyday folders eve can't see into. The first time, the Mac asks the user.
+    private func folders() async -> [String] {
+        #if ASKS
+        if ProcessInfo.processInfo.environment["JARVIS_FOLDERS"] == nil { return ["Desktop", "Documents", "Downloads"] }        // nobody is there to press Allow
+        #endif
+        let job = Task.detached { () -> [String] in ["Desktop", "Documents", "Downloads"].filter { guard let d = opendir(NSHomeDirectory() + "/" + $0) else { return errno == EPERM || errno == EACCES }; closedir(d); return false } }
+        let done = DispatchSemaphore(value: 0); Task.detached { _ = await job.value; done.signal() }
+        let end = Date().addingTimeInterval(90); var told = false; defer { if told { asks(nil) } }
+        while done.wait(timeout: .now()) == .timedOut {
+            if stopped || Date() > end { return [] }
+            if !told, Native.asking { told = true; asks("Press Allow so I can find your files.") }; try? await Task.sleep(nanoseconds: 40_000_000)
+        }
+        return await job.value
+    }
+    /// A question from macOS is in front. Nobody but the user may answer it, so eve says so, waits, and then goes on.
+    func macAsks() async throws {
+        #if TESTING
+        if !Native.pretendAsk { return }        // whatever is really on this Mac's screen has nothing to do with the checks
+        #endif
+        guard Back.here == nil, Screen.frontApp?.bundleIdentifier == Native.asker else { return }
+        asks("Your Mac is asking you something. Answer it and I'll carry on."); defer { asks(nil) }; let end = Date().addingTimeInterval(90)
+        while Screen.frontApp?.bundleIdentifier == Native.asker { try live(); if Date() > end { throw Fail("A question from the Mac is still waiting for the user. Only they can answer it.") }; try? await Task.sleep(nanoseconds: 150_000_000) }
+    }
     private let lock = NSLock(); private var _stopped = false
     /// Each request has a number. An action left over from an older request counts as stopped, however late it wakes up.
     @TaskLocal static var mine: Int?
@@ -115,6 +160,7 @@ final class Tools {
     func ready() async throws {
         try needControl()
         if let b = Back.here { try live(); try await b.turn(self); return }
+        try await macAsks()
         #if TESTING
         if screen.fakeDo != nil { return try live() }        // the real mouse has nothing to do with a pretend screen
         #endif
@@ -151,6 +197,9 @@ final class Tools {
 
     func run(_ name: String, _ a: [String: Any]) async -> [String: Any] {
         let t = Pulse.began(name), r = await act(name, a); Pulse.ended(name, t, r)
+        #if ASKS
+        AskTests.put("   did \(name) \(((a["_feed"] as? Feed)?.whole ?? String(describing: a["steps"] ?? a)).prefix(700)) => \((((r["content"] as? [[String: Any]])?.first?["text"] as? String) ?? "").prefix(500))")
+        #endif
         #if TESTING
         tally += 1
         log("RESULT " + String((((r["content"] as? [[String: Any]])?.first?["text"] as? String) ?? "").prefix(400)).replacingOccurrences(of: "\n", with: " / "))
@@ -159,7 +208,9 @@ final class Tools {
     }
     private func act(_ name: String, _ a: [String: Any]) async -> [String: Any] {
         do {
+            if !Tools.instant { try await macAsks(); if !["steps", "open_app", "open_url", "wait"].contains(name), !Native.kinds.contains(name) { try await regain() } }
             let d = name == "steps" ? try await steps(a) : try await one(name, a)
+            worked(d.look)
             if let r = d.raw { return r }
             guard let l = d.look else { return Tools.text(d.say) }
             try live()
@@ -180,6 +231,10 @@ final class Tools {
         while userTalking || hold, !stopped, Date() < end { try? await Task.sleep(nanoseconds: 15_000_000) }
         if hold { throw Fail("The user isn't finished. Wait for their next message.") }
         if stopped { throw Fail("The user added something. Wait for their next message.") }
+        #if ASKS
+        // This test may open and read web pages, but never touch them.
+        if ["click", "type_text", "press_key", "drag", "menu"].contains(name), Safety.isBrowser(Screen.frontApp?.bundleIdentifier ?? "") { throw Fail("Not in the browser: this is only a test. Do nothing more, and say so.") }
+        #endif
         if !["read_screen", "screenshot", "wait", "find_files"].contains(name) { lock.withLock { _acted = true } }
         // No box has the keyboard, but there is just one the text can be meant for.
         if name == "type_text", let i = try await takeBox(a, hint) { var d = try await perform(name, a, hint); d.say = "Selected \"\(Safety.short(i.label))\" first. " + d.say; return d }
@@ -210,6 +265,7 @@ final class Tools {
             }
             guard let tool = Tools.stepTool[kind] else { throw await stop("Unknown step. Use: " + Tools.stepKinds.sorted().joined(separator: ", ") + ".") }
             // Something the plan didn't expect: another app came forward, or a dialog would take the typing.
+            if !opens { try await macAsks(); try await regain() }
             if let l = last, !opens, kind != "wait_for" {
                 if let now = Screen.frontApp, now.processIdentifier != l.pid { throw await stop("\(now.localizedName ?? "Another app") is now in front.") }
                 if surprise, ["type", "key"].contains(kind), !((kind == "type" || (s["keys"] as? String)?.lowercased().replacingOccurrences(of: " ", with: "") == "cmd+a") && lacks == nil && Mend.form(l, was: ahead, clicked: hit, intent: intent)) { throw await stop("a dialog opened.") }
@@ -239,7 +295,7 @@ final class Tools {
                 Log.tool(tool, Date().timeIntervalSince(t0), "in steps"); said.append("\(n + 1). \(d.say)" + (last?.dialog == true && d.look?.dialog == false && !opens ? " The dialog closed." : "")); proof.did(kind, d, left: hint.over())
                 if !d.there, await feed.has(n + 1, stop: quit) { throw Fail("it isn't in front yet. Wait for it, then carry on.", look: true) }
                 if let l = d.look {
-                    surprise = l.dialog && !was
+                    worked(l); surprise = l.dialog && !was
                     if let o = last, o.pid != l.pid, !opens, await feed.has(n + 1, stop: quit) { last = l; throw Fail("\(l.app) came to the front.", look: true) }
                     last = l
                 }
@@ -499,7 +555,7 @@ final class Tools {
         #endif
         switch name {
         case "open_app":
-            let want = try str(a, "name"); let apps = Tools.apps()
+            let want = try str(["name", "app", "label", "text"].first { a[$0] is String }.map { ["name": a[$0]!] } ?? a, "name"); let apps = Tools.apps()
             guard let app = Tools.match(want, apps.map(\.name)).flatMap({ n in apps.first { $0.name == n } }) else {
                 throw Fail("No app called \(want). Installed: " + apps.map(\.name).joined(separator: ", "))
             }
@@ -528,9 +584,24 @@ final class Tools {
             guard NSWorkspace.shared.open(u) else { throw Fail("That didn't open.") }
             #endif
             return Done("Opened.")
+        case "snap" where Tools.instant:
+            // Goes where the user's own screenshots go.
+            let p = UserDefaults(suiteName: "com.apple.screencapture"), clip = p?.string(forKey: "target") == "clipboard", f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+            var dir = ((p?.string(forKey: "location") ?? "~/Desktop") as NSString).expandingTildeInPath; if !FileManager.default.fileExists(atPath: dir) { dir = NSHomeDirectory() + "/Desktop" }
+            let to = dir + "/Screenshot \(f.string(from: Date())).png"
+            #if !TESTING
+            _ = Tools.output("/usr/sbin/screencapture", clip ? ["-c"] : [to]); guard clip || FileManager.default.fileExists(atPath: to) else { throw Fail("The screenshot didn't save.") }
+            #endif
+            return Done(clip ? "Screenshot copied. Paste it anywhere." : "Screenshot saved to \((dir as NSString).lastPathComponent).")
+        case "glow" where Tools.instant:
+            let v = Float(try num(a, "to"))
+            #if !TESTING
+            guard Glow.set(v) else { throw Fail("This screen's brightness can't be set from here.") }
+            #endif
+            return Done("Changed the brightness.")
         case "volume" where Tools.instant:
             note("Changing the volume")
-            let s = a["mute"] is Bool ? "set volume output muted \(a["mute"] as! Bool)" : a["to"] != nil ? "set volume output volume \(min(100, max(0, Int(try num(a, "to")))))" : "set volume output volume ((output volume of (get volume settings)) + (\(Int(try num(a, "by")))))"
+            let s = a["mute"] is Bool ? "set volume output muted \(a["mute"] as! Bool)" : a["to"] != nil ? "set volume output volume \(min(100, max(0, Int(try num(a, "to"))))) \(Int(try num(a, "to")) > 0 ? "without output muted" : "")" : "set volume output volume ((output volume of (get volume settings)) + (\(Int(try num(a, "by"))))) \(Int(try num(a, "by")) > 0 ? "without output muted" : "")"
             #if TESTING
             print("(pretending: \(s))")
             #else
@@ -554,7 +625,19 @@ final class Tools {
             try? await Task.sleep(nanoseconds: 150_000_000); try await ready(); guard Screen.frontApp?.bundleIdentifier == id else { throw Fail("Another app came to the front.") }
             screen.press("n", ["cmd"]); return Done("Made a new document.")
         case "open_url":
-            var s = try str(a, "url"); if !s.contains("://") { s = "https://" + s }
+            var s = try str(a, "url")
+            if Safety.email(s) {
+                if Safety.hasCardNumber(s) { throw Fail("That looks like a card number. The user must type payment details.") }
+                guard let u = URL(string: s) ?? s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URL.init(string:)) else { throw Fail("Bad address. Encode the spaces and new lines.") }
+                try live(); note("Writing an email"); spoil("an email"); let before = Screen.trusted ? screen.scan() : nil, home = NSWorkspace.shared.urlForApplication(toOpen: u).flatMap { Bundle(url: $0)?.bundleIdentifier }
+                #if !TESTING
+                NSWorkspace.shared.open(u)
+                #endif
+                guard Screen.trusted, a["look"] as? Bool != false else { return Done("The email is open, filled in and not sent.") }
+                let l = await screen.settle(from: before, grace: 1.5, cap: 5, until: { ($0.bundle == home || home == nil) && !$0.blankPage }) { self.stopped }
+                var d = Done("The email is open, filled in and not sent.", l); d.there = home == nil || l.bundle == home; return d
+            }
+            if !s.contains("://") { s = "https://" + s }
             try await passes(Safety.url(s, intent: intent))
             guard let u = URL(string: s) else { throw Fail("Bad web address.") }
             let before = Screen.trusted && Safety.isBrowser(Screen.frontApp?.bundleIdentifier ?? "") ? screen.scan() : nil
@@ -575,8 +658,13 @@ final class Tools {
             #if TESTING
             if Native.fake != nil { let all = (FileManager.default.enumerator(atPath: Native.home)?.compactMap { $0 as? String } ?? []).filter { f in w.lowercased().split(separator: " ").contains { f.lowercased().contains($0) } }.sorted(); return Done(all.isEmpty ? "Nothing found." : "\(all.count) found:\n" + all.map { Native.home + "/" + $0 }.joined(separator: "\n")) }
             #endif
-            let hits = Tools.output("/usr/bin/mdfind", args).split(separator: "\n").map(String.init)
-                .filter { !Safety.privatePath(String($0.dropFirst(NSHomeDirectory().count))) }
+            func look() -> [String] { Tools.output("/usr/bin/mdfind", args).split(separator: "\n").map(String.init).filter { !Safety.privatePath(String($0.dropFirst(NSHomeDirectory().count))) } }
+            var hits = look(), shut: [String] = []
+            // The Mac leaves out, without a word, whatever is in a folder eve may not see. Only when nothing was found is it worth asking, and the Mac asks just once for each.
+            if hits.isEmpty { shut = await folders(); try live(); hits = look() }
+            // Something saved a moment ago may not be in the Mac's own list yet.
+            if hits.isEmpty, a["inside"] as? Bool != true { hits = Tools.walk(w, ["Desktop", "Documents", "Downloads"].filter { !shut.contains($0) }.map { NSHomeDirectory() + "/" + $0 }) }
+            if hits.isEmpty, !shut.isEmpty { return Done("Nothing found, but the Mac doesn't let eve see inside \(shut.joined(separator: ", ")), so it may be there. The user can allow it in System Settings > Privacy & Security > Files & Folders > eve. If they need the file, say so in a few words.") }
             return Done(hits.isEmpty ? "Nothing found." : "\(hits.count) found:\n" + hits.prefix(20).map { h in
                 var d: ObjCBool = false; let folder = FileManager.default.fileExists(atPath: h, isDirectory: &d) && d.boolValue && (h as NSString).pathExtension.isEmpty
                 return h + (folder ? "  (folder)" : "")
@@ -619,7 +707,7 @@ final class Tools {
         case "click":
             try await ready(); let to = try await target(a, near: true, hint), before = to.item == nil ? screen.before() : screen.latest
             let named = to.item.map(\.label) ?? ""
-            guard let what = (a["what"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) ?? (named.isEmpty ? nil : "Click \(named)") else { throw Fail("Say in 'what' what this click does.") }
+            guard let what = (a["what"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) ?? (named.isEmpty ? to.item.flatMap { Safety.textual.contains($0.role) ? "Put the cursor in the text box" : nil } : "Click \(named)") else { throw Fail("Say in 'what' what this click does.") }
             if to.item == nil { try fresh(to.point) }
             let times = int(a, "count") ?? 1, right = a["right"] as? Bool == true
             // An earlier step was missing, so this is judged again by what is really there.
@@ -668,10 +756,13 @@ final class Tools {
             guard s.count <= 6000 else { throw Fail("Too long. Type at most 6000 letters at a time.") }
             let feed = a["_feed"] as? Feed; var all = s
             // In a document a line break is just that. Anywhere else it could send or press something, and is still refused.
-            let paper = Mend.paper(f.map(AX.bundle) ?? "", role: f.flatMap(AX.facts)?.role ?? "")
+            let slide = Screen.frontApp?.bundleIdentifier == "com.microsoft.Powerpoint" && !AX.dialog() || Screen.frontApp?.bundleIdentifier == "com.apple.mail" && !AX.dialog() && f.flatMap(AX.facts)?.role == "AXWebArea"        // a new line is the next bullet in a slide, and just that in an email
+            let paper = slide || Mend.paper(f.map(AX.bundle) ?? "", role: f.flatMap(AX.facts)?.role ?? "")
+            let sheet = (s.contains("\t") || s.contains("\n") || feed != nil) && Mend.sheet(f.map(AX.bundle) ?? Screen.frontApp?.bundleIdentifier ?? "", dialog: AX.dialog())
+            func plain(_ t: String) -> String { let l = t.replacingOccurrences(of: "\n", with: " "); return sheet ? l.replacingOccurrences(of: "\t", with: " ") : l }
             func check() throws -> Verdict {
                 let f = try AX.focus(), x = try f.map(facts)
-                return Safety.typing(paper ? all.replacingOccurrences(of: "\n", with: " ") : all, bundle: f.map(AX.bundle) ?? Screen.frontApp?.bundleIdentifier ?? "", secure: IsSecureEventInputEnabled() || x?.secure ?? false, role: x?.role ?? "", box: f.map { "\(x?.name ?? "") \(AX.str($0, "AXPlaceholderValue"))" } ?? "", intent: intent)
+                return Safety.typing(paper || sheet ? plain(all) : all, bundle: f.map(AX.bundle) ?? Screen.frontApp?.bundleIdentifier ?? "", secure: IsSecureEventInputEnabled() || x?.secure ?? false, role: x?.role ?? "", box: f.map { "\(x?.name ?? "") \(AX.str($0, "AXPlaceholderValue"))" } ?? "", intent: intent)
             }
             guard !Safety.completesCard(typed, s) else { throw Fail("That looks like a card number. The user must type payment details.") }
             try await passes(try check())
@@ -684,10 +775,19 @@ final class Tools {
             // Stops at once if focus moves to a password field or another app.
             var cut = false
             let halt = { cut = self.stopped || IsSecureEventInputEnabled() || (b != nil && AX.focused().map(AX.pid) != b); return cut }
+            var onSlide = false
             func put(_ t: String) throws {
+                if sheet {
+                    for c in Mend.cells(t) { if halt() { return }; screen.type(c.text, stop: halt); if !c.key.isEmpty { if halt() { return }; usleep(20_000); screen.press(c.key, []); usleep(35_000) } }
+                    return
+                }
                 for (n, line) in (paper ? t.components(separatedBy: "\n") : [t]).enumerated() {
                     if n > 0 {
-                        guard !halt() else { return }; let g = try AX.focus()
+                        guard !halt() else { return }
+                        // These don't say reliably which box has the keyboard. What counts is that the app is still in front, with no window over it.
+                        if slide { guard Screen.frontApp?.bundleIdentifier == before.bundle, !AX.dialog() else { throw Fail("Typing stopped at a line break, because something came to the front.", look: true) }; screen.press("return", []); onSlide = true }
+                        if onSlide { onSlide = false; screen.type(line, stop: halt); continue }
+                        let g = try AX.focus()
                         guard let g, let f, CFEqual(g, f), Safety.key("return", mods: [], bundle: AX.bundle(g), focusIsSearch: false, focusIsText: true, draft: "", role: "AXTextArea", dialog: AX.dialog(), intent: intent) == .allow else { throw Fail("Typing stopped at a line break, because the focus moved.", look: true) }
                         screen.press("return", [])
                     }
@@ -714,9 +814,10 @@ final class Tools {
                     if part.isEmpty { try? await Task.sleep(nanoseconds: 12_000_000) }
                 }
             }
+            if sheet, !cut, all.contains("\t") || all.contains("\n"), !all.hasSuffix("\n") { screen.press("return", []) }        // the last cell is entered too
             try live()
             let l = await settle(before, grace: 0.25, cap: 0.8)
-            if Shell.covers(before.bundle) { spoil("a terminal or another AI") } else { keep(.init(kind: "type", app: before.bundle), typed: all, before) }; if all.contains("\n") { spoil("several lines") }
+            if Shell.covers(before.bundle) { spoil("a terminal or another AI") } else { keep(.init(kind: "type", app: before.bundle), typed: all, before) }; if all.contains("\n") || all.contains("\t") { spoil("several lines") }
             if cut { throw Fail("Typing stopped part way, because the focus moved.", look: true) }
             return Done(effect("Typed.", before, l), l)
         case "press_key":
@@ -936,6 +1037,15 @@ final class Tools {
         for (i, x) in a.enumerated() { var last = i; row[0] = i + 1
             for j in b.indices { let c = min(row[j + 1] + 1, row[j] + 1, last + (x == b[j] ? 0 : 1)); last = row[j + 1]; row[j + 1] = c } }
         return row[b.count]
+    }
+    /// Files whose names have all these words, by looking in the folders themselves. Stops after a moment.
+    static func walk(_ words: String, _ dirs: [String], most: TimeInterval = 1.5) -> [String] {
+        let w = Match.plain(words).split(separator: " ").map(String.init), end = Date().addingTimeInterval(most); guard !w.isEmpty else { return [] }; var o: [String] = []
+        for d in dirs {
+            guard let e = FileManager.default.enumerator(at: URL(fileURLWithPath: d), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            for case let u as URL in e { if Date() > end || o.count > 40 { return o }; if e.level > 4 { e.skipDescendants(); continue }; let n = Match.plain(u.lastPathComponent); if w.allSatisfy(n.contains), !Safety.privatePath(String(u.path.dropFirst(NSHomeDirectory().count))) { o.append(u.path) } }
+        }
+        return o
     }
     static func output(_ exe: String, _ args: [String]) -> String {
         let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: exe); p.arguments = args; p.standardOutput = o; p.standardError = FileHandle.nullDevice
