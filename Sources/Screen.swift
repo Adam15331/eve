@@ -11,16 +11,21 @@ struct AX {
     static let drag = ProcessInfo.processInfo.environment["JARVIS_SLOWAX"].flatMap(UInt32.init)
     #endif
     static let setUp: Void = { _ = AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), patience) }()
-    /// The practice window is part of Eve itself, so its own questions must be asked on the main thread.
-    static func hop<T>(_ f: () -> T) -> T {
+    /// Every question goes through here. One about eve's own windows is answered inside eve, by whichever thread asked, and windows may only be touched
+    /// on the main one: asked from the background it can lock eve up for good. A question to the whole Mac can land on eve too, so it is asked there as well.
+    static func hop<T>(_ e: AXUIElement, _ f: () -> T) -> T {
         #if TESTING
-        if Screen.practice, !Thread.isMainThread { return DispatchQueue.main.sync(execute: f) }
+        if oldWay, !Screen.practice { return f() }        // how it was until 30 December 2026, kept to show that the test catches it
         #endif
-        return f()
+        let p = pid(e); return p > 0 && p != getpid() ? f() : hop(f)
     }
+    #if TESTING
+    static let oldWay = ProcessInfo.processInfo.environment["JARVIS_OLDWAY"] != nil
+    #endif
+    static func hop<T>(_ f: () -> T) -> T { Thread.isMainThread ? f() : DispatchQueue.main.sync(execute: f) }
     static func get(_ e: AXUIElement, _ a: String) -> AnyObject? {
         var v: CFTypeRef?
-        return AX.hop({ AXUIElementCopyAttributeValue(e, a as CFString, &v) }) == .success ? v : nil
+        return AX.hop(e, { AXUIElementCopyAttributeValue(e, a as CFString, &v) }) == .success ? v : nil
     }
     static func str(_ e: AXUIElement, _ a: String) -> String { (get(e, a) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     static func el(_ e: AXUIElement, _ a: String) -> AXUIElement? {
@@ -48,7 +53,7 @@ struct AX {
         if let s = AX.drag { usleep(s) }        // pretends to be a slow app
         #endif
         var out: CFArray?
-        guard AX.hop({ AXUIElementCopyMultipleAttributeValues(e, wanted as CFArray, [], &out) }) == .success, let v = out as? [AnyObject], v.count == wanted.count else { return nil }
+        guard AX.hop(e, { AXUIElementCopyMultipleAttributeValues(e, wanted as CFArray, [], &out) }) == .success, let v = out as? [AnyObject], v.count == wanted.count else { return nil }
         func s(_ i: Int) -> String { (v[i] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
         var f = Facts(); f.role = s(0); f.sub = s(1)
         f.name = [2, 3, 4, 5].lazy.map(s).first { !$0.isEmpty } ?? ""
@@ -59,7 +64,7 @@ struct AX {
     }
     static func kids(_ e: AXUIElement, _ a: String = kAXChildrenAttribute, max: Int = 150) -> [AXUIElement] {
         var out: CFArray?
-        return AX.hop({ AXUIElementCopyAttributeValues(e, a as CFString, 0, max, &out) }) == .success ? (out as? [AXUIElement] ?? []) : []
+        return AX.hop(e, { AXUIElementCopyAttributeValues(e, a as CFString, 0, max, &out) }) == .success ? (out as? [AXUIElement] ?? []) : []
     }
     /// Runs one question, and fails clearly if the app is hung. A quick "no" is normal in games.
     static func ask(_ f: () -> AXError) throws -> Bool {
@@ -75,7 +80,7 @@ struct AX {
         return NSRunningApplication(processIdentifier: pid(e))?.bundleIdentifier ?? "" }
     static func at(_ p: CGPoint) throws -> AXUIElement? {
         var e: AXUIElement?
-        return try ask { AX.hop({ AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &e) }) } ? e : nil
+        return try ask { AX.hop(AXUIElementCreateSystemWide(), { AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &e) }) } ? e : nil
     }
     /// True if the two are the same thing, or one is inside the other.
     static func related(_ a: AXUIElement, _ b: AXUIElement) -> Bool {
@@ -94,7 +99,7 @@ struct AX {
     static func dialog() -> Bool {
         guard let app = Screen.frontApp, let w = Back.window(app) else { return false }
         if ["AXDialog", "AXSystemDialog"].contains(str(w, kAXSubroleAttribute)) || str(w, kAXRoleAttribute) == "AXSheet" { return true }
-        var k: CFTypeRef?; guard AX.hop({ AXUIElementCopyAttributeValue(w, kAXChildrenAttribute as CFString, &k) }) == .success, let kids = k as? [AXUIElement] else { return false }
+        var k: CFTypeRef?; guard AX.hop(w, { AXUIElementCopyAttributeValue(w, kAXChildrenAttribute as CFString, &k) }) == .success, let kids = k as? [AXUIElement] else { return false }
         return kids.prefix(40).contains { str($0, kAXRoleAttribute) == "AXSheet" }
     }
     /// The dialog or sheet in front: its words ("" if they can't be read) and its main button. Nil when there is none.
@@ -122,7 +127,7 @@ struct AX {
     /// The same, for safety checks: a hung app is an error, never "nothing is selected".
     static func focus() throws -> AXUIElement? {
         var v: CFTypeRef?
-        guard try ask({ AX.hop({ AXUIElementCopyAttributeValue(whole, kAXFocusedUIElementAttribute as CFString, &v) }) }), let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        guard try ask({ AX.hop(whole, { AXUIElementCopyAttributeValue(whole, kAXFocusedUIElementAttribute as CFString, &v) }) }), let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
         return (v as! AXUIElement)
     }
 }
@@ -431,9 +436,9 @@ final class Screen {
         if app != .current, Safety.offLimits.contains(l.bundle) { l.problem = "\(l.app) is off limits to eve."; latest = l; return l }
         let root = AXUIElementCreateApplication(l.pid), began = Date(), end = began.addingTimeInterval(seconds)
         // Electron apps show their contents only when asked. Other apps ignore this.
-        if woken[l.pid] == nil { woken[l.pid] = Date(); AX.hop({ AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue) }) }
+        if woken[l.pid] == nil { woken[l.pid] = Date(); AX.hop(root, { AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue) }) }
         var v: CFTypeRef?
-        do { if try AX.ask({ AX.hop({ AXUIElementCopyAttributeValue(root, kAXFocusedWindowAttribute as CFString, &v) }) }) {} } catch { l.problem = "\(l.app) isn't answering right now."; latest = l; return l }
+        do { if try AX.ask({ AX.hop(root, { AXUIElementCopyAttributeValue(root, kAXFocusedWindowAttribute as CFString, &v) }) }) {} } catch { l.problem = "\(l.app) isn't answering right now."; latest = l; return l }
         guard let win = Back.here.map({ $0.window() }) ?? (v.flatMap({ CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }) ?? AX.el(root, kAXMainWindowAttribute) ?? AX.kids(root, kAXWindowsAttribute, max: 1).first) else { aim(); latest = l; return l }
         l.window = true
         struct Spot { let e: AXUIElement, clip: CGRect, path: [Int], page: Bool }
@@ -480,7 +485,7 @@ final class Screen {
         l.blankPage = pageItems == 0 && (l.page || Safety.isBrowser(l.bundle))
         // Chrome builds its page list only for helpers that ask this way. Asked once, only if the page is missing.
         if l.blankPage, Screen.chromium.contains(l.bundle) || l.bundle.hasPrefix("com.google.Chrome.app.") {
-            if enhanced[l.pid] == nil { enhanced[l.pid] = Date(); AX.hop({ AXUIElementSetAttributeValue(root, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }) }
+            if enhanced[l.pid] == nil { enhanced[l.pid] = Date(); AX.hop(root, { AXUIElementSetAttributeValue(root, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }) }
             if Date().timeIntervalSince(enhanced[l.pid]!) < 1.5 { l.loading = true }
         }
         // Electron apps take a moment to build their list the first time they are asked.
@@ -495,7 +500,7 @@ final class Screen {
         #if TESTING
         if let fakeFetch { fakeFetch(far); if case .one(let i) = Match.find(label, scan().items) { return i }; return nil }
         #endif
-        guard let e = far.el, AX.hop({ AXUIElementPerformAction(e, "AXScrollToVisible" as CFString) }) == .success else { return nil }
+        guard let e = far.el, AX.hop(e, { AXUIElementPerformAction(e, "AXScrollToVisible" as CFString) }) == .success else { return nil }
         touched = Date(); let end = Date().addingTimeInterval(0.6); var at: CGRect?
         while Date() < end, !stop() {        // until it is in view and has stopped sliding
             try? await Task.sleep(nanoseconds: 80_000_000)
@@ -657,7 +662,7 @@ final class Screen {
         gate.lock(); defer { gate.unlock() }
         var l = scan()
         if !l.items.contains(where: { $0.id == id }), let e = ids.first(where: { $0.value == id })?.key.e, AX.frame(e) != nil {
-            AX.hop({ AXUIElementPerformAction(e, "AXScrollToVisible" as CFString) }); usleep(80_000); l = scan()       // still there, but scrolled away
+            AX.hop(e, { AXUIElementPerformAction(e, "AXScrollToVisible" as CFString) }); usleep(80_000); l = scan()       // still there, but scrolled away
         }
         if let p = l.problem { throw Fail(p) }
         // Rebuilt in place: the same page, and the only thing there with that name, then and now.
@@ -697,10 +702,10 @@ final class Screen {
     /// True if the element can be pressed directly, with no mouse. Menus are left out: they hold up the answer until they close.
     static func pressable(_ i: Item) -> Bool {
         guard let e = i.el, i.enabled, ["AXButton", "AXCheckBox", "AXRadioButton", "AXSwitch", "AXLink", "AXMenuItem", "AXDisclosureTriangle"].contains(i.role) else { return false }
-        var n: CFArray?; return AX.hop({ AXUIElementCopyActionNames(e, &n) }) == .success && (n as? [String])?.contains(kAXPressAction) == true
+        var n: CFArray?; return AX.hop(e, { AXUIElementCopyActionNames(e, &n) }) == .success && (n as? [String])?.contains(kAXPressAction) == true
     }
     /// False only if the press certainly didn't happen. A slow answer usually means it opened something, so it is never repeated.
-    func press(_ e: AXUIElement) -> Bool { touched = Date(); let r = AX.hop({ AXUIElementPerformAction(e, kAXPressAction as CFString) }); return r == .success || r == .cannotComplete }
+    func press(_ e: AXUIElement) -> Bool { touched = Date(); let r = AX.hop(e, { AXUIElementPerformAction(e, kAXPressAction as CFString) }); return r == .success || r == .cannotComplete }
 
     /// The middle of the front window, for scrolling.
     func middle() -> CGPoint {

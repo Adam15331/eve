@@ -722,7 +722,7 @@ final class Panel: NSPanel {
         m.off = { [weak self] in self?.hide() }; m.clearMarks = { [weak self] in self?.overlay.unmark() }
         m.tools.mark = { p, n in let mine = Tools.mine; DispatchQueue.main.async { if !self.m.tools.stopped, mine == nil || mine == self.m.tools.epoch { self.overlay.mark(p, n) } } }
         m.tools.highlight = { p in DispatchQueue.main.async { self.flash(p); self.pet.look(at: p) } }
-        m.tools.ownFrames = { DispatchQueue.main.sync { [self.panel, self.notes.panel].filter { $0!.isVisible }.map { self.flip($0!.frame) } } }
+        m.tools.ownFrames = { DispatchQueue.main.sync { self.inWay.map { self.flip($0.frame) } } }
         m.tools.need = { n in DispatchQueue.main.async { self.m.need(n, again: true) } }
         notes = NotePanel(m); m.home = { [weak self] in self?.panel.screen }
         m.changed = { [weak self] in DispatchQueue.main.async { self?.notes.update() } }
@@ -739,7 +739,9 @@ final class Panel: NSPanel {
         lastApp = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0.bundleIdentifier } ?? ""
         m.tools.duck = { d in DispatchQueue.main.sync {
             self.ducked = d
-            if d { self.panel.orderOut(nil); self.notes.panel.orderOut(nil) } else if self.wanted { self.panel.orderFrontRegardless(); self.notes.update() }
+            if d { let w = self.inWay; self.aside = w.filter { $0 !== self.panel && $0 !== self.notes.panel }; w.forEach { $0.orderOut(nil) }; return }
+            if self.wanted { self.panel.orderFrontRegardless(); self.notes.update() }
+            self.aside.forEach { $0.orderFrontRegardless() }; self.aside = []
         } }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in if self?.wanted == true { self?.place() } }
         for (n, on) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] { DistributedNotificationCenter.default().addObserver(forName: .init(n), object: nil, queue: .main) { [weak self] _ in
@@ -748,7 +750,7 @@ final class Panel: NSPanel {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.sleepy(); self?.m.tools.screen.live.stop() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Pulse.beat(); if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
-        Log.add("launch"); menu(); watch()
+        Log.add("launch"); menu(); watch(); Awake.shared.begin { [weak self] in self?.wanted == true }
         Updater.shared.begin(m, isOpen: { [weak self] in self?.wanted == true })
         // After an update Eve starts out of sight, with the microphone off.
         if !CommandLine.arguments.contains("--quiet") { show() }; notes.update()
@@ -760,6 +762,7 @@ final class Panel: NSPanel {
         #if TESTING
         if let t = ProcessInfo.processInfo.environment["JARVIS_SAY"] { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.m.submit(t) } }
         let env = ProcessInfo.processInfo.environment
+        if let s = env["JARVIS_STRESS"].flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { StressTests.run(self, s) } }
         if let pic = env["JARVIS_PIC"] {
             let f = panel.screen!.frame, back = NSPanel(contentRect: f, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             back.contentView = NSHostingView(rootView: HStack(spacing: 0) { Color.white; LinearGradient(colors: [.orange, .pink, .indigo], startPoint: .top, endPoint: .bottom) }.ignoresSafeArea()); back.ignoresMouseEvents = true
@@ -839,6 +842,9 @@ w.sendEvent(e) } }
     var wanted = false, lastApp = "", ducked = false
     /// After sleep or the lock screen Eve is off. Only opening the app turns it on, never the Mac waking up. If it was in the middle of a job, the bar stays to say that it stopped.
     private func sleepy() { m.voice.stop(); if wanted, !m.busy { hide() } }
+    /// Every window of eve's that a click could land on: the bar, its note, the phone's code and the teaching bar. The dragon, the pointer and the marks let clicks through.
+    private var inWay: [NSWindow] { NSApp.windows.filter { ($0 is Panel || $0 is QuietPanel) && $0.isVisible && !$0.ignoresMouseEvents } }
+    private var aside: [NSWindow] = []
     func flip() { wanted ? hide() : show() }
     func show() { wanted = true; pet?.show(true); place(); panel.typing = true; panel.makeKeyAndOrderFront(nil); NotificationCenter.default.post(name: .init("JarvisFocus"), object: nil); m.warm(); listen(); m.tools.screen.live.start() }
     var ready = false

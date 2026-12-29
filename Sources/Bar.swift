@@ -100,5 +100,5 @@ struct Bar: View {
 /// See-through glass, with enough tint and shadow to read white text on a white page.
 struct Glass: ViewModifier {
     var round: CGFloat = 100
-    func body(content: Content) -> some View { content.shadow(color: .black.opacity(0.35), radius: 1.5).glassEffect(.regular.tint(.black.opacity(0.16)), in: RoundedRectangle(cornerRadius: round, style: .continuous)) }
+    func body(content: Content) -> some View { content.shadow(color: .black.opacity(0.35), radius: 1.5).glassEffect(.regular.tint(.black.opacity(0.5)), in: RoundedRectangle(cornerRadius: round, style: .continuous)) }
 }

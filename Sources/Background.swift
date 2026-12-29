@@ -66,7 +66,7 @@ final class Back: @unchecked Sendable {
     }
     /// The window a safety check or a reading is about.
     static func window(_ a: NSRunningApplication) -> AXUIElement? { if let b = here { return b.window() }; return AX.el(AXUIElementCreateApplication(a.processIdentifier), kAXFocusedWindowAttribute) }
-    private static func gone(_ e: AXUIElement) -> Bool { var v: CFTypeRef?; return AX.hop({ AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &v) }) == .invalidUIElement }
+    private static func gone(_ e: AXUIElement) -> Bool { var v: CFTypeRef?; return AX.hop(e, { AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &v) }) == .invalidUIElement }
     private func isKnown(_ w: AXUIElement) -> Bool { known.contains { CFEqual($0, w) } }
     /// The same window all through the job, whatever the user does in others of that app, or a new one that has come up since, such as a dialog.
     func window() -> AXUIElement? {
@@ -84,7 +84,7 @@ final class Back: @unchecked Sendable {
     func aimed() -> Bool {
         func so() -> Bool { guard let f = AX.el(root, kAXFocusedWindowAttribute) ?? AX.el(root, kAXMainWindowAttribute), let w = window() else { return true }; return CFEqual(f, w) }
         if so() { return true }; guard !mingled, let w = window() else { return false }
-        AX.hop({ _ = AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue) }); usleep(80_000); return so()
+        AX.hop(w, { _ = AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue) }); usleep(80_000); return so()
     }
     var frame: CGRect? { window().flatMap(AX.frame) }
     /// The user went back to something else after using that app. Whatever windows they opened there are theirs.
@@ -262,23 +262,23 @@ final class Back: @unchecked Sendable {
 struct Hands {
     struct Box { var role = "", sub = "", label = "", hint = "", value = "", secure = false }
     static func item(_ e: AXUIElement) -> Item? { AX.facts(e).map { Item(role: $0.role, label: $0.label, enabled: $0.enabled, focused: $0.focused, frame: $0.frame ?? .zero, el: e) } }
-    private static func can(_ e: AXUIElement, _ a: String) -> Bool { var y: DarwinBoolean = false; return AX.hop({ AXUIElementIsAttributeSettable(e, a as CFString, &y) }) == .success && y.boolValue }
-    private static func set(_ e: AXUIElement, _ a: String, _ v: CFTypeRef) -> Bool { AX.hop({ AXUIElementSetAttributeValue(e, a as CFString, v) }) == .success }
+    private static func can(_ e: AXUIElement, _ a: String) -> Bool { var y: DarwinBoolean = false; return AX.hop(e, { AXUIElementIsAttributeSettable(e, a as CFString, &y) }) == .success && y.boolValue }
+    private static func set(_ e: AXUIElement, _ a: String, _ v: CFTypeRef) -> Bool { AX.hop(e, { AXUIElementSetAttributeValue(e, a as CFString, v) }) == .success }
     private static var root: AXUIElement { Back.here?.root ?? AXUIElementCreateApplication(-1) }
 
     /// What this app has at a point of its window, whatever may cover it.
-    var at: (CGPoint) throws -> Item? = { p in var e: AXUIElement?; return try AX.ask { AX.hop({ AXUIElementCopyElementAtPosition(root, Float(p.x), Float(p.y), &e) }) } ? e.flatMap(item) : nil }
+    var at: (CGPoint) throws -> Item? = { p in var e: AXUIElement?; return try AX.ask { AX.hop(root, { AXUIElementCopyElementAtPosition(root, Float(p.x), Float(p.y), &e) }) } ? e.flatMap(item) : nil }
     /// The label, app and kind that the safety rules judge.
     var name: (Item, Screen) throws -> (label: String, bundle: String, role: String) = { i, s in guard let e = i.el else { throw Fail("That can't be read any more.", look: true) }; return try s.name(e, insides: true) }
     var ways: (Item) -> Set<String> = { i in
-        guard let e = i.el else { return [] }; var n: CFArray?; _ = AX.hop({ AXUIElementCopyActionNames(e, &n) })
+        guard let e = i.el else { return [] }; var n: CFArray?; _ = AX.hop(e, { AXUIElementCopyActionNames(e, &n) })
         return Set(n as? [String] ?? []).union(["AXFocused", "AXSelected"].filter { can(e, $0) })
     }
     var up: (Item) -> Item? = { $0.el.flatMap { AX.el($0, kAXParentAttribute) }.flatMap(item) }
     /// False only if it certainly didn't happen. A slow answer usually means it opened something.
     var act: (Item, String) -> Bool = { i, a in
         guard let e = i.el else { return false }; if ["AXFocused", "AXSelected"].contains(a) { return set(e, a, kCFBooleanTrue) }
-        let r = AX.hop({ AXUIElementPerformAction(e, a as CFString) }); return r == .success || r == .cannotComplete
+        let r = AX.hop(e, { AXUIElementPerformAction(e, a as CFString) }); return r == .success || r == .cannotComplete
     }
     /// Whether something is in the window of the job. A menu belongs to no window.
     var inside: (Item) -> Bool = { i in
@@ -361,10 +361,10 @@ struct Hands {
                 let rest = side ? d.width - f.width : d.height - f.height, step = rest > 1 ? Double(px) / Double(rest) : 1
                 if set(bar, kAXValueAttribute, min(1, max(0, now + (["down", "right"].contains(dir) ? step : -step))) as CFNumber) { return true }
             }
-            var n: CFArray?; _ = AX.hop({ AXUIElementCopyActionNames(a, &n) }); let page = "AXScroll\(dir.capitalized)ByPage"
-            if (n as? [String])?.contains(page) == true, AX.hop({ AXUIElementPerformAction(a, page as CFString) }) == .success { return true }
+            var n: CFArray?; _ = AX.hop(a, { AXUIElementCopyActionNames(a, &n) }); let page = "AXScroll\(dir.capitalized)ByPage"
+            if (n as? [String])?.contains(page) == true, AX.hop(a, { AXUIElementPerformAction(a, page as CFString) }) == .success { return true }
         }
-        return far().prefix(4).contains { i in i.el.map { e in AX.hop({ AXUIElementPerformAction(e, "AXScrollToVisible" as CFString) }) == .success } ?? false }
+        return far().prefix(4).contains { i in i.el.map { e in AX.hop(e, { AXUIElementPerformAction(e, "AXScrollToVisible" as CFString) }) == .success } ?? false }
     }
     /// Opens an app, or a page or file in one, without bringing it forward.
     var open: (_ app: URL, _ doc: URL?) async throws -> NSRunningApplication? = { app, doc in
