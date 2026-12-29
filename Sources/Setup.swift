@@ -26,6 +26,8 @@ struct Guide {
     static let most = 3, patience = 40.0, recent = 3600.0
 
     func due(_ g: Grants) -> [Step] { Step.allCases.filter { g[$0] != .on && !kept.skipped.contains($0.rawValue) } }
+    /// Only talking is needed to begin. Clicking and seeing are asked for once each, by the first job that can't be done without them, so opening an app or a folder never asks for anything.
+    private func wanted(_ g: Grants) -> [Step] { due(g).filter { kept.plan.contains($0.rawValue) } }
     /// One that worked before and has gone is worth asking about again, even if the user once said "Not now".
     private mutating func learn(_ g: Grants) {
         for s in Step.allCases {
@@ -36,10 +38,10 @@ struct Guide {
     }
     enum End { case nothing, going, ready }
     /// eve was opened. Carries on where it was if macOS, or the Continue button, restarted it on the way.
-    mutating func open(_ g: Grants, _ now: Date) -> End {
+    mutating func open(_ g: Grants, _ now: Date, all: Bool = false) -> End {
         if step != nil { return .going }
         learn(g); let lately = kept.at.map { now.timeIntervalSince($0) < Guide.recent } ?? false; if !lately { kept.plan = []; kept.asked = nil }
-        let back = first && !kept.plan.isEmpty, asked = kept.asked, left = due(g); first = false
+        let back = first && !kept.plan.isEmpty, asked = kept.asked, left = due(g).filter { all || $0 == .mic || kept.plan.contains($0.rawValue) }; first = false
         guard let next = left.first else { return back ? finish(g) : .nothing }
         if !back { if kept.seen >= Guide.most { return .nothing }; kept.seen += 1 }
         kept.plan = Set(kept.plan + left.map(\.rawValue)).sorted(); move(next, now)
@@ -52,7 +54,7 @@ struct Guide {
         let any = kept.plan.contains { Step(rawValue: $0).map { g[$0] == .on } ?? false }
         step = nil; kept.plan = []; kept.asked = nil; kept.at = nil; return any ? .ready : .nothing
     }
-    private mutating func next(_ g: Grants, _ now: Date) -> End { if let s = due(g).first { move(s, now); return .going }; return finish(g) }
+    private mutating func next(_ g: Grants, _ now: Date) -> End { if let s = wanted(g).first { move(s, now); return .going }; return finish(g) }
     /// Once a second: has it been switched on?
     mutating func tick(_ g: Grants, _ now: Date) -> End {
         guard let s = step else { return .nothing }; learn(g)
@@ -105,13 +107,13 @@ final class Setup {
     func open(_ ready: Bool, done: @escaping () -> Void) {
         guard !off else { return }; self.done = done
         let g = Setup.now()
-        if !ready { if !guide.due(g).isEmpty, guide.kept.seen < Guide.most || !guide.kept.plan.isEmpty { m.card = .init() }; return }
+        if !ready { if g.mic != .on && !guide.kept.skipped.contains(0) || !guide.kept.plan.isEmpty, guide.kept.seen < Guide.most || !guide.kept.plan.isEmpty { m.card = .init() }; return }
         if guide.step != nil { return }; aside = m.busy
         settle(guide.open(g, Date()), g, tell: false)
         if guide.step != nil { Log.add("set-up shown") }
     }
     /// From the menu: everything that is missing, even what was skipped.
-    func again() { guide.close(); guide.kept.skipped = []; guide.kept.seen = 0; let g = Setup.now(); if guide.due(g).isEmpty { m.say("All set") } else { settle(guide.open(g, Date()), g) } }
+    func again() { guide.close(); guide.kept.skipped = []; guide.kept.seen = 0; let g = Setup.now(); if guide.due(g).isEmpty { m.say("All set") } else { settle(guide.open(g, Date(), all: true), g) } }
     /// The bar was hidden.
     func close() { timer?.invalidate(); timer = nil; aside = false; guide.close(); keep(); if m.card != nil { m.card = nil } }
     /// The user asked for something. That comes first, and the steps come back after it.
@@ -155,7 +157,7 @@ final class Setup {
 
     #if TESTING
     /// Test builds only ever pretend. JARVIS_SETUP="ask,off,off" is the microphone, control and sight.
-    static var pretend: Guide.Grants? = ProcessInfo.processInfo.environment["JARVIS_SETUP"].map(read), beat = 0.1, saved = Guide.Kept()
+    static var pretend: Guide.Grants? = ProcessInfo.processInfo.environment["JARVIS_SETUP"].map(read), beat = 0.1, saved = Guide.Kept(plan: ProcessInfo.processInfo.environment["JARVIS_SETUPPIC"] == nil ? [] : [0, 1, 2], at: Date())
     static func read(_ s: String) -> Guide.Grants {
         let w = s.split(separator: ",").map { ["ask": Guide.Switch.ask, "off": .off, "dead": .dead][String($0)] ?? .on }; return .init(mic: w.first ?? .on, control: w.count > 1 ? w[1] : .on, sight: w.count > 2 ? w[2] : .on)
     }

@@ -113,6 +113,14 @@ enum Native {
         let e = EKEvent(eventStore: store); e.title = text; e.startDate = from.date; e.isAllDay = from.day; e.endDate = until ?? (from.day ? from.date : from.date.addingTimeInterval(3600)); e.calendar = store.defaultCalendarForNewEvents
         guard e.calendar != nil else { throw Fail("There is no calendar yet. Use the Calendar app.") }; try store.save(e, span: .thisEvent)
     }
+    /// Dark mode, set the way System Settings does it, so the Mac has no reason to ask whether eve may control another app. False if that isn't possible, and then it is asked for the usual way.
+    static func shade(_ dark: Bool) -> Bool {
+        #if TESTING
+        if fake != nil { return false }
+        #endif
+        guard let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY), let s = dlsym(h, "SLSSetAppearanceThemeLegacy"), let g = dlsym(h, "SLSGetAppearanceThemeLegacy") else { return false }
+        unsafeBitCast(s, to: (@convention(c) (Bool) -> Void).self)(dark); return unsafeBitCast(g, to: (@convention(c) () -> Bool).self)() == dark
+    }
     // MARK: Apps that take orders
     /// The words are handed over apart from the order, so nothing in them can be taken for one.
     static func tell(_ lines: [String], _ words: [String], app: String) throws {
@@ -144,7 +152,7 @@ extension Tools {
             try Native.tell(["on run argv", "tell application \"Notes\"", "set n to make new note with properties {body:item 1 of argv}", "show n", "activate", "end tell", "end run"], [Native.html(t)], app: "Notes"); said = "Made the note."
         case "appearance":
             let d = try str(a, "to").lowercased(); guard ["dark", "light"].contains(d) else { throw Fail("Use dark or light.") }
-            note("Switching to \(d) mode"); try Native.tell(["on run argv", "tell application \"System Events\" to tell appearance preferences to set dark mode to (item 1 of argv is \"dark\")", "end run"], [d], app: "System Events"); said = "The Mac is in \(d) mode."
+            note("Switching to \(d) mode"); if !Native.shade(d == "dark") { try Native.tell(["on run argv", "tell application \"System Events\" to tell appearance preferences to set dark mode to (item 1 of argv is \"dark\")", "end run"], [d], app: "System Events") }; said = "The Mac is in \(d) mode."
             if Tools.instant { return Done(said) }        // nobody needs the screen
         case "file":
             let op = try str(a, "op"), p = try str(a, "path"), to = a["to"] as? String ?? ""

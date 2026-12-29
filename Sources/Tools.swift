@@ -79,6 +79,11 @@ final class Tools {
     static func text(_ s: String, error: Bool = false) -> [String: Any] { ["content": [["type": "text", "text": s]], "isError": error] }
 
     static let wait = "A Mac permission is off. eve is already showing the user what to do and will repeat this request once it is on. Try nothing else. Reply only: ok"
+    /// "Open Chrome", "can you open my downloads please": done once it is open, so it is no reason to ask for a permission.
+    static func onlyOpens(_ s: String) -> Bool {
+        s.range(of: #"^\W*(?:(?:hey|ok|okay|hi|eve|please|just|now)\W+)*(?:(?:can|could|will|would) you (?:please |just )?|i want (?:you )?to |i need (?:you )?to |go ahead and )?(?:open|launch|start|bring up|pull up|show me|go to|take me to)\b(?:(?!\b(?:and|then|also|play|search|find|click|type|write|send|read|tell|summar\w+|what\w*)\b)[^,;\n]){1,60}$"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+    static let enough = "eve can't see the screen on this Mac yet, and this request doesn't need it. If it was opened, that is all: say ok. Don't look or click."
     static let halted = "The user pressed Stop. Do nothing more."
     func live() throws { if stopped { throw Fail(Tools.halted) } }
     private var answered = Answered()
@@ -573,12 +578,14 @@ final class Tools {
             else { if Safety.privatePath(u.path) { throw Fail("That looks private.") }; note("Showing \(u.lastPathComponent)"); NSWorkspace.shared.activateFileViewerSelecting([u]) }
             return Done("Done.")
         case "read_screen":
+            if !Screen.trusted, Tools.onlyOpens(request) { throw Fail(Tools.enough) }
             try needControl(); note("Looking at \(Screen.frontApp?.localizedName ?? "the screen")")
             var l = screen.scan(1.2)
             if l.loading { l = await screen.settle(from: nil, grace: 0, cap: 1.5) { self.stopped } }
             try live(); return Done("", raw: await report("", l, full: true, find: a["find"] as? String ?? ""))
         case "screenshot":
             try live(); guard Screen.sight else {
+                if Tools.onlyOpens(request) { throw Fail(Tools.enough) }
                 need(.sight); throw Fail(Tools.wait)
             }
             note("Looking at your screen")

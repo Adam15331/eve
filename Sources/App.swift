@@ -189,7 +189,8 @@ final class Model: ObservableObject {
         }
         voice.goesOn = { self.brain.drop() }
         voice.nothing = { self.brain.drop() }
-        voice.state = { if !$0 { self.brain.drop() }; self.listening = $0; if $0 { self.refocus() }; if !$0 { self.level = 0; self.quiet() } }
+        voice.state = { if !$0 { self.brain.drop() }; self.listening = $0;
+            if $0 { self.refocus() }; if !$0 { self.level = 0; self.quiet() } }
         voice.level = { self.level = $0 }
         voice.problem = { self.setup.stepAside(); self.tell($0, button: $0.contains("microphone switched on") ? .init(name: "Open Settings") { Permissions.openPane("Microphone") } : nil) }
         Net.start(); checkSignIn()
@@ -638,7 +639,19 @@ final class Panel: NSPanel {
     var typing = true
     override var canBecomeKey: Bool { typing }
     var isField: (NSPoint) -> Bool = { _ in true }
-    override func sendEvent(_ e: NSEvent) { if e.type == .leftMouseDown, !typing, isField(e.locationInWindow) { typing = true; makeKey() }; super.sendEvent(e) }
+    override func sendEvent(_ e: NSEvent) {
+        if e.type == .leftMouseDown, !typing, isField(e.locationInWindow) { typing = true; makeKey() }
+        // The words have a copy-and-paste menu of their own, which hid eve's.
+        if e.type == .rightMouseDown || (e.type == .leftMouseDown && e.modifierFlags.contains(.control)), let v = contentView, let x = bar(v, e) { return NSMenu.popUpContextMenu(x, with: e, for: v) }
+        super.sendEvent(e)
+    }
+    /// Eve's menu for a right-click anywhere on the bar. The empty parts between its words and buttons have none of their own, so the rest of the bar is asked.
+    private func bar(_ v: NSView, _ e: NSEvent) -> NSMenu? {
+        if let m = v.menu(for: e) { return m }; let p = e.locationInWindow, top = frame.height - 28
+        guard (90...350).contains(p.x), abs(p.y - top) < 24 else { return nil }
+        for x in stride(from: CGFloat(110), through: 330, by: 10) { if let q = NSEvent.mouseEvent(with: .rightMouseDown, location: .init(x: x, y: top), modifierFlags: [], timestamp: e.timestamp, windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1), let m = v.menu(for: q) { return m } }
+        return nil
+    }
 }
 
 @main final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -744,6 +757,16 @@ final class Panel: NSPanel {
         // Stands in for the user switching the permission on.
         if let g = env["JARVIS_GRANT"].flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + g) { log("switch turned on"); Screen.practice = true } }
         if let f = env["JARVIS_FINISH"].flatMap(Double.init) { DispatchQueue.main.asyncAfter(deadline: .now() + f) { print("before, visible:", self.panel.isVisible, "microphone:", self.m.voice.on); self.hide(); print("visible:", self.panel.isVisible, "microphone:", self.m.voice.on, "busy:", self.m.busy); fflush(stdout) } }
+        if env["JARVIS_RIGHT"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            var at: CGFloat = 0; NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in guard let x = n.object as? NSMenu else { return }
+                print("right-click at \(Int(at)):", x.items.contains { $0.title.contains("phone") } ? "eve's menu, with the phone" : "another menu: " + x.items.map(\.title).joined(separator: ", ")); fflush(stdout); RunLoop.main.perform(inModes: [.eventTracking, .common]) { x.cancelTracking() } }
+            for (n, x) in [107.0, 130, 180, 240, 290, 325].enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + Double(n) * 0.8) { at = x; let w = self.panel!
+                let p = NSPoint(x: x, y: w.frame.height - 28), e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                let v = w.contentView!, h = v.hitTest(v.superview!.convert(p, from: nil)); var c: NSView? = h, chain = ""; while let q = c { let m = q.menu(for: e); chain += " > \(type(of: q))\(m.map { "[MENU \($0.items.count): \($0.items.prefix(3).map(\.title))]" } ?? "")"; if m != nil { break }; c = q.superview }
+                print("at \(Int(x)) visible \(w.isVisible) listening \(self.m.listening):", chain.prefix(400))
+w.sendEvent(e) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7) { print("done"); fflush(stdout); exit(0) }
+        } }
         if env["JARVIS_CLICKMIC"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             self.m.refocus(); let w = self.panel!
             func tap(_ x: CGFloat) { for k in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { NSApp.postEvent(NSEvent.mouseEvent(with: k, location: .init(x: x, y: w.frame.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: k == .leftMouseDown ? 1 : 0)!, atStart: false) } }

@@ -13,7 +13,7 @@ enum SetupTests {
         g = Guide(); var s = none
         let desk = CGRect(x: 0, y: 60, width: 1470, height: 860), small = NotePanel.spot(.init(width: 200, height: 90), desk), tall = NotePanel.spot(.init(width: 520, height: 300), desk)
         t("notes stay put", small.minX == tall.minX && small.maxY == tall.maxY && desk.contains(small) && desk.contains(tall))
-        t("starts", g.open(s, t0) == .going && g.card(s) == .init(text: "Hi, I'm eve! Turn on the microphone so we can talk.", detail: "I only listen while I'm open.", button: "Turn on", progress: "1 of 3"))
+        t("starts", g.open(s, t0, all: true) == .going && g.card(s) == .init(text: "Hi, I'm eve! Turn on the microphone so we can talk.", detail: "I only listen while I'm open.", button: "Turn on", progress: "1 of 3"))
         t("pop-up", g.press(s, t0) == .ask(.mic) && g.card(s)?.text == "Press Allow and we're good to go." && g.card(s)?.button == nil)
         t("waits for an answer", g.tick(s, at(500)) == .going && g.step == .mic && !g.stuck)
         s.mic = .on; t("heard", g.tick(s, at(501)) == .going && g.card(s) == .init(text: "Next, clicking and typing, so I can do jobs for you.", detail: "Press Esc twice to stop me any time.", button: "Open Settings", progress: "2 of 3"))
@@ -29,19 +29,24 @@ enum SetupTests {
         b = again(g); s.sight = .on; t("much later", b.open(s, at(9000)) == .nothing)
         g.close(); s.sight = .off; t("closed and opened, not restarted", g.open(s, at(902)) == .going && !g.stuck && g.card(s)?.progress == "3 of 3")
         // A switch that is on but does nothing.
-        g = Guide(); s = Setup.read("on,off,on"); _ = g.open(s, t0); t("one step has no count, and isn't next", g.card(s)?.progress == "" && g.card(s)?.text == "Switch on clicking and typing, so I can do jobs for you."); _ = g.press(s, t0); _ = g.press(s, at(30))
+        g = Guide(); s = Setup.read("on,off,on"); _ = g.open(s, t0, all: true); t("one step has no count, and isn't next", g.card(s)?.progress == "" && g.card(s)?.text == "Switch on clicking and typing, so I can do jobs for you."); _ = g.press(s, t0); _ = g.press(s, at(30))
         t("stuck", g.tick(s, at(41)) == .going && g.card(s) == .init(text: "This switch needs a quick reset.", detail: "Not on yet? Just switch it on.", button: "Reset it")); t("fixes control", g.press(s, at(42)) == .fix(.control) && !g.stuck && g.card(s)?.text == "Find eve in the list and switch it on.")
         t("time to do it", g.tick(s, at(60)) == .going && !g.stuck); s.control = .on; t("fixed", g.tick(s, at(61)) == .ready)
-        g = Guide(); s = Setup.read("on,dead,on"); _ = g.open(s, t0); _ = g.tick(s, at(1)); t("dead at once", g.stuck && g.card(s) == .init(text: "This switch needs a quick reset.", button: "Reset it"))
+        g = Guide(); s = Setup.read("on,dead,on"); _ = g.open(s, t0, all: true); _ = g.tick(s, at(1)); t("dead at once", g.stuck && g.card(s) == .init(text: "This switch needs a quick reset.", button: "Reset it"))
         g = Guide(); s = Setup.read("off,on,on"); _ = g.open(s, t0); t("microphone was refused before", g.card(s)?.button == "Open Settings" && g.press(s, t0) == .ask(.mic) && !g.popup && g.tick(s, at(1)) == .going && g.step == .mic)
         // Skipping, and never nagging.
-        g = Guide(); s = none; _ = g.open(s, t0); _ = g.press(s, t0); s.mic = .off; t("Don't Allow moves on", g.tick(s, at(2)) == .going && g.step == .control)
+        g = Guide(); s = none; _ = g.open(s, t0, all: true); _ = g.press(s, t0); s.mic = .off; t("Don't Allow moves on", g.tick(s, at(2)) == .going && g.step == .control)
         t("skip", g.skip(s, at(3)) == .going && g.step == .sight); t("skipped all", g.skip(s, at(4)) == .nothing); g = again(g); t("stays skipped", g.open(s, at(5)) == .nothing && g.open(s, at(90_000)) == .nothing)
         g = Guide(); s = none; var shown = 0; for d in 0..<9 { g = again(g); if g.open(s, at(Double(d) * 90_000)) == .going { shown += 1 } }; t("ignored \(shown) times", shown == Guide.most)
-        s.mic = .on; g = again(g); t("one switched on: worth going on", g.open(s, at(1_000_000)) == .going && g.step == .control)
+        s.mic = .on; g = again(g); t("the other two wait for a job that needs them", g.open(s, at(1_000_000)) == .nothing && g.card(s) == nil)
+        // What a new user sees: the microphone, then nothing more until something needs it.
+        g = Guide(); s = none; t("only the microphone at first", g.open(s, t0) == .going && g.step == .mic && g.card(s)?.progress == ""); _ = g.press(s, t0); s.mic = .on; t("then ready", g.tick(s, at(2)) == .ready && g.step == nil && g.card(s) == nil)
+        for d in 1..<6 { g = again(g); t("opened again \(d): asks nothing", g.open(s, at(Double(d) * 90_000)) == .nothing) }
+        g = again(g); t("everything, from the menu", g.open(s, at(900_000), all: true) == .going && g.card(s)?.progress == "1 of 2")
+        for w in ["open chrome", "Open Google Chrome.", "can you open my downloads please", "open my downloads", "hey eve, open Safari", "could you please launch Spotify", "go to youtube", "show me my documents folder"] { t("only opens: " + w, Tools.onlyOpens(w)) }
+        for w in ["open chrome and search for cats", "open my downloads, then delete the first file", "open Notes and write milk", "click the first video", "what's on my screen", "open the second email and read it", "turn on dark mode", "summarise this page"] { t("more than opening: " + w, !Tools.onlyOpens(w)) }
         // It worked, then went away, for instance after a rebuild.
-        g = Guide(); s = none; _ = g.open(s, t0); for _ in 0..<3 { _ = g.skip(s, t0) }; _ = g.open(all, at(10)); s = Setup.read("on,off,on"); g = again(g); t("lost", g.open(s, at(20)) == .going && g.step == .control)
-        _ = g.skip(s, at(21)); g = again(g); t("lost, skipped", g.open(s, at(30)) == .nothing)
+        g = Guide(); s = none; _ = g.open(s, t0, all: true); for _ in 0..<3 { _ = g.skip(s, t0) }; _ = g.open(all, at(10)); s = Setup.read("on,off,on"); g = again(g); t("lost after an update: asked by the job, not at the start", g.open(s, at(20)) == .nothing)
         live(t)
     }
     /// The same through the real app's model: what is on screen, and in what order.
@@ -49,7 +54,7 @@ enum SetupTests {
         func wait(_ s: Double, _ until: () -> Bool = { false }) { let e = Date().addingTimeInterval(s); while Date() < e, !until() { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) } }
         let before = (Setup.pretend, Setup.saved); defer { (Setup.pretend, Setup.saved) = before }
         Setup.pretend = nil; let q = Model(); q.setup.open(true) {}; t("other tests are left alone", q.card == nil && q.setup.mayListen)
-        Setup.saved = .init(); Setup.pretend = Setup.read("ask,off,off")
+        Setup.saved = .init(plan: [0, 1, 2], at: Date()); Setup.pretend = Setup.read("ask,off,off")
         let m = Model(); wait(3); m.clearNote(); var listened = 0, after = 0; let done = { listened += 1 }
         m.setup.open(false, done: done); t("holds the place", m.card == .init() && !m.setup.mayListen)
         m.needSignIn = true; m.tell("Sign in once.", stay: true); m.setup.after { after += 1 }
