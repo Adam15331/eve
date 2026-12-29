@@ -42,6 +42,12 @@ struct Bar: View {
             Divider()
             PhoneMenu(m: m)
             Divider()
+            if Update.able {
+                Toggle("Update by itself", isOn: Binding(get: { Update.on }, set: { Update.on = $0 }))
+                Button("Check for updates") { Updater.shared.look(byHand: true) }
+                Divider()
+            }
+            Button("Turn off (double-tap Caps Lock)") { close() }
             Button("Quit eve") { NSApp.terminate(nil) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .init("JarvisFocus"))) { _ in typing = true }

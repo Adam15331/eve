@@ -27,6 +27,8 @@ enum Tests {
         }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "connect" { var b = 0, n = 0; ConnectTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "connect-real" { ConnectTests.real(); return }        // what is really on this Mac; nothing is asked of either AI
+        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "trip-update" { UpdateTests.trip(); return }
+        if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "update" { var b = 0, n = 0; { UpdateTests.run($0); CapsTests.run($0); StopTests.run($0) } { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "memory" { var b = 0, n = 0; memory { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "probe" { for l in (try? String(contentsOfFile: ProcessInfo.processInfo.environment["PROBE"] ?? "", encoding: .utf8))?.split(separator: "\n") ?? [] { let p = l.components(separatedBy: "\t"), f = p.count > 1 ? p[1] : ""; print(p[0], "=>", WordsTests.does(p[0], f), "| lead", Model.lead(p[0], in: WordsTests.known) ?? "-", Model.stops(p[0]) ? "| STOPS" : "", Model.clears(p[0]) ? "| CLEARS" : "", Voice.tidy(p[0]) != p[0] ? "| tidy: " + Voice.tidy(p[0]) : "", Memory.fits(p[0]) ? "| kept: " + Memory.same(p[0]) : "") }; return }
         if ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "words" { setvbuf(stdout, nil, _IOLBF, 0); if ProcessInfo.processInfo.environment["PROBE"] == "long" { WordsTests.long(); return }; var b = 0, n = 0; WordsTests.run { n += 1; if !$1 { b += 1; print("FAIL", $0) } }; print(n, "checks,", b, "failed"); return }
@@ -195,7 +197,7 @@ enum Tests {
         t("deeds", Brain.deeds("steps", "1. Discord is open.\n2. Clicked \"Join\".\n3. Waited.\nStopped at step 4 of 5 (click): no\nFront: Discord\n1. x", bad: true) == ["Discord is open.", "Clicked \"Join\"."] && Brain.deeds("click", "Clicked \"A\".\nFront: B", bad: false) == ["Clicked \"A\"."] && Brain.deeds("click", "Nothing", bad: true).isEmpty && Brain.deeds("read_screen", "Front: B", bad: false).isEmpty)
         for f in ["Claude AI usage limit reached", "fetch failed", "overloaded", "weird"] { t("short failure \(f)", Terse.count(Why.of(f).text) <= 13) }
         WordsMore.run(t); WordsTests.run(t); MemoryTests.run(t); t("several at once", SeveralTests.run().1 == 0); t("instant answers", InstantTests.run().1 == 0)
-        LeaveTests.run(t); NativeTests.run(t); PhoneTests.run(t); ExtrasTests.run(t)        // last: on a pretend screen this process is the app in front, and once it has made a window it carries Eve's own name, where typing is refused
+        LeaveTests.run(t); NativeTests.run(t); PhoneTests.run(t); UpdateTests.run(t); CapsTests.run(t); StopTests.run(t); ExtrasTests.run(t)        // last: on a pretend screen this process is the app in front, and once it has made a window it carries Eve's own name, where typing is refused
         print("\(ran) checks");  print(bad == 0 ? "ALL PASS" : "\(bad) failed")
     }
     enum Say { case go, ask, no }

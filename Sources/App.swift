@@ -160,7 +160,8 @@ final class Model: ObservableObject {
             #endif
             let w = s.lowercased(); Log.add("heard")
             if self.teach.take(s, other, spoken: true) { return }
-            if Model.stops(s) || Model.stops(other) || self.busy && Model.cancels(s) { if Date().timeIntervalSince(self.stoppedAt) > 4 || !self.last.isEmpty { self.stop() }; return }
+            if Model.stops(s) || Model.stops(other) || self.busy && Model.cancels(s) || !self.askedBack && (Model.nearly(s) || !other.isEmpty && Model.nearly(other) && s.split(separator: " ").count == 1) { self.halted(); return }
+            if Model.leaves(s) { Log.add("asked to go"); self.stop(); self.off(); return }
             if Model.clears(s) { self.submit(s, spoken: true); return }
             if self.question != nil {        // approvals are clicked, never spoken, but "no" is always safe
                 if ["no", "nope", "no thanks", "no thank you", "don't", "do not"].contains(w.trimmingCharacters(in: .punctuationCharacters)) { self.decide(false) } else { self.step = "Press Yes or No" }
@@ -337,12 +338,30 @@ final class Model: ObservableObject {
         p.terminationHandler = { _ in DispatchQueue.main.async { self.checkSignIn() } }
         do { try p.run(); DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if p.isRunning { p.terminate() } } } catch { signingIn = false; tell("The sign-in page didn't open. Want to try once more?", stay: true) }
     }
+    var off: () -> Void = {}
+    private var saidStop = Date.distantPast
+    /// "Stop", out loud. It always shows that it was heard, and saying it again with nothing left to stop turns eve off.
+    func halted() {
+        let going = busy || question != nil || tools.back != nil || Date().timeIntervalSince(stoppedAt) < 4 && !last.isEmpty, again = Date().timeIntervalSince(saidStop) < 15
+        saidStop = Date(); Log.add("stop heard")
+        if going { stop(); say("Stopped"); return }
+        stop(); if again { off() } else { say("Stopped") }
+    }
     static func stops(_ s: String) -> Bool {
         var w = s.lowercased().filter { $0.isLetter || $0.isWhitespace }.split(whereSeparator: \.isWhitespace); guard w.count < 9 else { return false }
+        // "I said stop" and "can you make it stop" are what people say the second time.
+        let filler: Set<Substring> = ["please", "ok", "okay", "no", "wait", "hey", "eve", "jarvis", "just", "oh", "actually", "um", "uh", "can", "could", "you", "i", "said", "told", "to", "make", "it", "that", "this", "now", "right", "all", "stop"]
+        if w.contains("stop"), w.allSatisfy(filler.contains) { return true }
         // "Okay, please stop now" is as clear as "stop".
         while w.count > 1, ["please", "ok", "okay", "no", "wait", "hey", "eve", "jarvis", "just", "oh", "actually", "um", "uh", "can", "you", "stop"].contains(w[0]), w[0] != "stop" || w[1] == "stop" { w.removeFirst() }
         while w.count > 1, ["please", "now", "eve", "jarvis", "thanks"].contains(w.last!) { w.removeLast() }
         return ["stop", "cancel", "stop it", "stop that", "never mind", "nevermind", "forget it", "stop everything", "stop talking", "stop doing that", "stop doing this", "stop what youre doing"].contains(w.joined(separator: " "))
+    }
+    /// Said alone, "stop" is so short that it can be written down as another word. None of these asks for anything by itself.
+    static func nearly(_ s: String) -> Bool { let w = core(s); return w.count == 1 && ["top", "tops", "stopped", "stops", "stopping", "stock", "stuff", "step", "shop", "talk", "job", "stomp", "stab", "stob", "stopp", "strop", "dope", "stalk", "stoop"].contains(String(w[0])) }
+    /// Asking eve herself to go, not something on the screen.
+    static func leaves(_ s: String) -> Bool {
+        s.lowercased().filter { $0.isLetter || $0 == " " }.range(of: #"^ *(?:(?:ok|okay|hey|please|eve|can you|you can|just) )*(?:stop listening(?: to me)?|go away|turn (?:yourself|eve) off|turn off eve|turn yourself off|eve turn off|(?:good)?bye eve)(?: (?:please|now|eve|thanks))* *$"#, options: .regularExpression) != nil
     }
     /// While something is going on, this can only mean that. Otherwise it may be about what is on the screen.
     static func cancels(_ s: String) -> Bool { ["cancel that", "cancel it", "cancel this"].contains(core(s).joined(separator: " ")) }
@@ -675,6 +694,7 @@ final class Panel: NSPanel {
         let old = "local.eve.ears"
         try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/Library/LaunchAgents/" + old + ".plist")
         if CommandLine.arguments.contains("--ears") { let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/launchctl"); p.arguments = ["bootout", "gui/\(getuid())/" + old]; try? p.run(); p.waitUntilExit(); return }
+        if CommandLine.arguments.contains("--hello") { print("eve \(Update.number)"); return }        // a new build shows that it starts
         let a = NSApplication.shared, d = AppDelegate(); a.delegate = d; a.setActivationPolicy(.accessory); withExtendedLifetime(d) { a.run() }
     }
     private(set) var pet: PetHost!
@@ -691,7 +711,7 @@ final class Panel: NSPanel {
         ring.hasShadow = false; ring.contentView = NSHostingView(rootView: Pointer())
         overlay = Overlay()
         pet = PetHost(m); m.petTurned = { [weak self] in guard let s = self else { return }; s.pet.show(s.wanted) }
-        m.clearMarks = { [weak self] in self?.overlay.unmark() }
+        m.off = { [weak self] in self?.hide() }; m.clearMarks = { [weak self] in self?.overlay.unmark() }
         m.tools.mark = { p, n in let mine = Tools.mine; DispatchQueue.main.async { if !self.m.tools.stopped, mine == nil || mine == self.m.tools.epoch { self.overlay.mark(p, n) } } }
         m.tools.highlight = { p in DispatchQueue.main.async { self.flash(p); self.pet.look(at: p) } }
         m.tools.ownFrames = { DispatchQueue.main.sync { [self.panel, self.notes.panel].filter { $0!.isVisible }.map { self.flip($0!.frame) } } }
@@ -721,6 +741,7 @@ final class Panel: NSPanel {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Pulse.beat(); if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
         Log.add("launch"); menu(); watch()
+        Updater.shared.begin(m, isOpen: { [weak self] in self?.wanted == true })
         // After an update Eve starts out of sight, with the microphone off.
         if !CommandLine.arguments.contains("--quiet") { show() }; notes.update()
         // Old microphone permission is cleared before asking for the new one.
@@ -810,6 +831,7 @@ w.sendEvent(e) } }
     var wanted = false, lastApp = "", ducked = false
     /// After sleep or the lock screen Eve is off. Only opening the app turns it on, never the Mac waking up. If it was in the middle of a job, the bar stays to say that it stopped.
     private func sleepy() { m.voice.stop(); if wanted, !m.busy { hide() } }
+    func flip() { wanted ? hide() : show() }
     func show() { wanted = true; pet?.show(true); place(); panel.typing = true; panel.makeKeyAndOrderFront(nil); NotificationCenter.default.post(name: .init("JarvisFocus"), object: nil); m.warm(); listen(); m.tools.screen.live.start() }
     var ready = false
     /// Opening Eve is enough: it listens straight away.
@@ -850,13 +872,11 @@ w.sendEvent(e) } }
     func watch() {
         hearKeys(); m.allowed = { [weak self] in self?.hearKeys() }
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in self.esc(e); return e } as Any)
-        // Control-Option-J opens or hides the bar.
+        // Two taps on Caps Lock turn eve on, and off again: off means the microphone and any job too. Control-Option-J does the same.
+        MainActor.assumeIsolated { CapsKey.shared.begin { [weak self] in guard let s = self, !s.m.locked else { return }; s.flip() } }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, _, c in
-            let d = Unmanaged<AppDelegate>.fromOpaque(c!).takeUnretainedValue(); 
-            // If the bar is on another monitor, it comes here first.
-            let here = d.panel.screen.map { $0.frame.contains(NSEvent.mouseLocation) } ?? false
-            d.wanted && (here || d.ducked) ? d.hide() : d.show(); return noErr
+            let d = Unmanaged<AppDelegate>.fromOpaque(c!).takeUnretainedValue(); d.flip(); return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
         RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x4A525653, id: 1), GetApplicationEventTarget(), 0, &hotKey)
     }

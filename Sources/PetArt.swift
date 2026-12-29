@@ -33,16 +33,46 @@ private struct PetEyes: View {
         else { Capsule().fill(LinearGradient(colors: [.white, tint], startPoint: .top, endPoint: .bottom)).frame(width: z.width * k, height: z.height * k).rotationEffect(.degrees(mood == .working ? side * 12 : 0)).shadow(color: tint, radius: 4).shadow(color: tint.opacity(0.7), radius: 8) }
     }
 }
+/// Each mood is a view of its own with every type written out, because older compilers give up on one long body.
 private struct Extras: View {
     var mood: Mood, t: Double
-    var body: some View { ZStack {
-        if mood == .asleep { ForEach(0..<3, id: \.self) { n in let f = CGFloat((t * 0.45 + Double(n) / 3).truncatingRemainder(dividingBy: 1)); Text("z").font(.system(size: 8 + 8 * f, weight: .black, design: .rounded)).foregroundStyle(.white.opacity(Double(sin(f * .pi)))).shadow(color: .black, radius: 1).offset(x: 24 + 16 * f, y: -14 - 30 * f) } }
-        if mood == .asking { Text("?").font(.system(size: 24, weight: .black, design: .rounded)).foregroundStyle(.white).shadow(color: .orange, radius: 5).shadow(color: .black, radius: 1).scaleEffect(1 + 0.14 * w(t, 5)).offset(x: 34, y: -32) }
-        if mood == .happy { ForEach(0..<8, id: \.self) { n in let f = CGFloat((t * 1.1 + Double(n) * 0.37).truncatingRemainder(dividingBy: 1)), a = Double(n) * .pi / 4; Image(systemName: n % 2 == 0 ? "sparkle" : "heart.fill").font(.system(size: 8)).foregroundStyle([Color.yellow, .pink, .cyan, .white][n % 4]).opacity(Double(1 - f)).offset(x: cos(a) * (24 + 28 * f), y: sin(a) * (24 + 28 * f) - 4) } }
-        if mood == .listening { ForEach(0..<2, id: \.self) { n in let f = CGFloat((t * 1.1 + Double(n) / 2).truncatingRemainder(dividingBy: 1)); Circle().stroke(.cyan.opacity(Double(0.75 * (1 - f))), lineWidth: 2).frame(width: 56 + 42 * f) } }
-        if mood == .thinking { ForEach(0..<3, id: \.self) { n in Circle().fill(.white).frame(width: 5.5).shadow(color: .purple, radius: 4).offset(x: CGFloat(n - 1) * 10, y: -46 - 4 * max(0, w(t, 6, Double(-n) * 0.9))) } }
-        if mood == .working { ForEach(0..<6, id: \.self) { n in let f = CGFloat((t * 2 + Double(n) * 0.29).truncatingRemainder(dividingBy: 1)); Capsule().fill(.cyan.opacity(Double(1 - f))).frame(width: 9, height: 2).offset(x: -34 - 18 * f, y: CGFloat(n * 9 - 22)) } }
-    } }
+    @ViewBuilder var body: some View {
+        switch mood {
+        case .asleep: ZStack { ForEach(0..<3, id: \.self) { n in snore(n) } }
+        case .asking: ask
+        case .happy: ZStack { ForEach(0..<8, id: \.self) { n in spark(n) } }
+        case .listening: ZStack { ForEach(0..<2, id: \.self) { n in ripple(n) } }
+        case .thinking: ZStack { ForEach(0..<3, id: \.self) { n in dot(n) } }
+        case .working: ZStack { ForEach(0..<6, id: \.self) { n in dash(n) } }
+        default: EmptyView()
+        }
+    }
+    private func part(_ speed: Double, _ shift: Double) -> CGFloat { let x: Double = t * speed + shift; return CGFloat(x.truncatingRemainder(dividingBy: 1)) }
+    private func snore(_ n: Int) -> some View {
+        let f: CGFloat = part(0.45, Double(n) / 3), size: CGFloat = 8 + 8 * f, seen: Double = Double(sin(f * .pi)), x: CGFloat = 24 + 16 * f, y: CGFloat = -14 - 30 * f
+        return Text("z").font(.system(size: size, weight: .black, design: .rounded)).foregroundStyle(Color.white.opacity(seen)).shadow(color: .black, radius: 1).offset(x: x, y: y)
+    }
+    private var ask: some View {
+        let big: CGFloat = 1 + 0.14 * w(t, 5)
+        return Text("?").font(.system(size: 24, weight: .black, design: .rounded)).foregroundStyle(Color.white).shadow(color: .orange, radius: 5).shadow(color: .black, radius: 1).scaleEffect(big).offset(x: 34, y: -32)
+    }
+    private func spark(_ n: Int) -> some View {
+        let f: CGFloat = part(1.1, Double(n) * 0.37), a: Double = Double(n) * Double.pi / 4, far: CGFloat = 24 + 28 * f, x: CGFloat = CGFloat(cos(a)) * far, y: CGFloat = CGFloat(sin(a)) * far - 4
+        let tints: [Color] = [.yellow, .pink, .cyan, .white], sign: String = n % 2 == 0 ? "sparkle" : "heart.fill"
+        return Image(systemName: sign).font(.system(size: 8)).foregroundStyle(tints[n % 4]).opacity(Double(1 - f)).offset(x: x, y: y)
+    }
+    private func ripple(_ n: Int) -> some View {
+        let f: CGFloat = part(1.1, Double(n) / 2), seen: Double = 0.75 * Double(1 - f), wide: CGFloat = 56 + 42 * f
+        return Circle().stroke(Color.cyan.opacity(seen), lineWidth: 2).frame(width: wide)
+    }
+    private func dot(_ n: Int) -> some View {
+        let up: CGFloat = max(0, w(t, 6, Double(-n) * 0.9)), x: CGFloat = CGFloat(n - 1) * 10, y: CGFloat = -46 - 4 * up
+        return Circle().fill(Color.white).frame(width: 5.5).shadow(color: .purple, radius: 4).offset(x: x, y: y)
+    }
+    private func dash(_ n: Int) -> some View {
+        let f: CGFloat = part(2, Double(n) * 0.29), seen: Double = Double(1 - f), x: CGFloat = -34 - 18 * f, y: CGFloat = CGFloat(n * 9 - 22)
+        return Capsule().fill(Color.cyan.opacity(seen)).frame(width: 9, height: 2).offset(x: x, y: y)
+    }
 }
 private struct Blob: Shape { var t: Double, amp: CGFloat, flame: CGFloat
     func path(in r: CGRect) -> Path { var p = Path(); let c = CGPoint(x: r.midX, y: r.midY), n = 72
