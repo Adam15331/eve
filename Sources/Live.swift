@@ -23,6 +23,7 @@ final class Live: NSObject, SCStreamOutput, SCStreamDelegate {
             return (SCContentFilter(display: d, including: c.windows.filter { $0.title == "Practice" }), d, vaults)
         }
         #endif
+        guard Screen.sight else { throw Fail(Tools.blind) }        // or macOS would ask the user every time
         let c = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let d = c.displays.first(where: { $0.displayID == id }) ?? c.displays.first else { throw Fail("No screen found.") }
         let hide = c.applications.filter { $0.processID == getpid() || Safety.vaults.contains($0.bundleIdentifier) }

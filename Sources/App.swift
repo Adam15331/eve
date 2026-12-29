@@ -82,22 +82,28 @@ final class Model: ObservableObject {
     /// Asks for a permission once, notices when it is switched on, and then carries on with the request.
     func need(_ n: Need, again: Bool) {
         if again, needing == n, watch?.isValid == true { return }        // already showing what to do
+        // Asked for once, ever. After that it is in the menu, and eve only says where.
+        if again, n == .control, !Screen.trusted, Permissions.asked(n) { tell("I can't click or type yet. Right-click my bar and choose Allow control of the Mac."); return }
         setup.stepAside(); let ask = alone; watch?.invalidate(); needing = n; Log.add("permission needed")
         let front = Screen.frontApp, back = front?.bundleIdentifier == "com.apple.systempreferences" || front == .current ? nil : front
         // macOS may close and reopen Eve itself, so the request is kept safe first.
         let save = { if again, !ask.isEmpty { UserDefaults.standard.set(["ask": ask, "at": Date(), "app": back?.bundleIdentifier ?? ""], forKey: "resume") } }
-        let has = { n == .control ? Screen.trusted : CGPreflightScreenCaptureAccess() }
+        let has = { n == .control ? Screen.trusted : Screen.sight }
         if has(), !again { say("Already on"); return }
         if has() {
             // Switched on a moment ago: the watch below repeats the request, but only once.
             if raced { tell("Nearly there! Quit eve and open it again."); return }; raced = true
         } else if n == .control {
             _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false] as CFDictionary)
+            Permissions.askedNow(n)
             tell((again ? "To do that, I need" : "Let's get") + " clicking and typing switched on.", stay: true, button: .init(name: "Open Settings") {
                 save(); _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
                 Permissions.openPane("Accessibility"); self.tell(Guide.find, stay: true, detail: Guide.stops)
             }, detail: Guide.stops)
         } else {
+            // Already switched on, but macOS tells only a newly opened eve.
+            if Permissions.seen, Permissions.mayReopen { save(); Permissions.reopen(); return }
+            Permissions.askedNow(n)
             tell((again ? "To do that, I need" : "Let's get") + " screen access switched on.", stay: true, button: .init(name: "Open Settings") {
                 save(); _ = CGRequestScreenCaptureAccess(); Permissions.openPane("ScreenCapture")
                 self.tell(Guide.back, stay: true, button: .init(name: "Continue") { save(); Permissions.reopen() }, detail: Guide.sees)
@@ -106,6 +112,7 @@ final class Model: ObservableObject {
         var tries = 0
         watch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
             tries += 1; guard let self else { return t.invalidate() }; if tries >= 600 { t.invalidate(); self.clearNote(); return }
+            if n == .sight, !has(), tries % 2 == 0 { Permissions.look { [weak self] in guard let self, self.watch === t, t.isValid, Permissions.mayReopen, !(again && self.busy) else { return }; t.invalidate(); save(); Permissions.reopen() } }
             if has() {
                 if again, !ask.isEmpty, self.busy { return }        // Claude is still finishing; the request is repeated right after
                 if n == .control { self.allowed() }
@@ -338,7 +345,7 @@ final class Model: ObservableObject {
         p.terminationHandler = { _ in DispatchQueue.main.async { self.checkSignIn() } }
         do { try p.run(); DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if p.isRunning { p.terminate() } } } catch { signingIn = false; tell("The sign-in page didn't open. Want to try once more?", stay: true) }
     }
-    var off: () -> Void = {}
+    var off: () -> Void = {}, pickKeys: () -> Void = {}
     private var saidStop = Date.distantPast
     /// "Stop", out loud. It always shows that it was heard, and saying it again with nothing left to stop turns eve off.
     func halted() {
@@ -694,6 +701,7 @@ final class Panel: NSPanel {
         let old = "local.eve.ears"
         try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/Library/LaunchAgents/" + old + ".plist")
         if CommandLine.arguments.contains("--ears") { let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/launchctl"); p.arguments = ["bootout", "gui/\(getuid())/" + old]; try? p.run(); p.waitUntilExit(); return }
+        if CommandLine.arguments.contains("--sees") { print(CGPreflightScreenCaptureAccess() ? "sees" : "blind"); return }        // see Permissions.sees
         if CommandLine.arguments.contains("--hello") { print("eve \(Update.number)"); return }        // a new build shows that it starts
         let a = NSApplication.shared, d = AppDelegate(); a.delegate = d; a.setActivationPolicy(.accessory); withExtendedLifetime(d) { a.run() }
     }
@@ -848,7 +856,7 @@ w.sendEvent(e) } }
         panel.setFrameOrigin(.init(x: s.visibleFrame.midX - 220, y: s.visibleFrame.maxY - h - 2))
     }
     func hide() { Phone.shared.off()        // its sign is on the bar
-        wanted = false; pet?.show(false); m.tools.screen.live.stop(); m.stop(); m.voice.stop(); m.clearMarks(); m.setup.close(); m.dismiss(); panel.orderOut(nil); if NSApp.isActive { Model.front(lastApp) } }
+        MainActor.assumeIsolated { Keys.shared.stopChoosing() }; wanted = false; pet?.show(false); m.tools.screen.live.stop(); m.stop(); m.voice.stop(); m.clearMarks(); m.setup.close(); m.dismiss(); panel.orderOut(nil); if NSApp.isActive { Model.front(lastApp) } }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows f: Bool) -> Bool { show(); return false }
     func applicationWillTerminate(_ n: Notification) { m.login?.terminate(); m.voice.stop(); m.voice.ears.close(); m.brain.reset() }
     /// Eve's own black pointer glides to where it is about to click, then fades. It never holds up the click.
@@ -871,9 +879,10 @@ w.sendEvent(e) } }
     }
     func watch() {
         hearKeys(); m.allowed = { [weak self] in self?.hearKeys() }
-        monitors.append(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in self.esc(e); return e } as Any)
-        // Two taps on Caps Lock turn eve on, and off again: off means the microphone and any job too. Control-Option-J does the same.
-        MainActor.assumeIsolated { CapsKey.shared.begin { [weak self] in guard let s = self, !s.m.locked else { return }; s.flip() } }
+        monitors.append(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in if MainActor.assumeIsolated({ Keys.shared.take(e) }) { return nil }; self.esc(e); return e } as Any)
+        // A key held down, or the user's own keys, turn eve on, and off again: off means the microphone and any job too. Control-Option-J does the same.
+        MainActor.assumeIsolated { Keys.shared.begin(say: { [weak self] in self?.m.tell($0, stay: $0.hasPrefix("Press")) }) { [weak self] in guard let s = self, !s.m.locked else { return }; s.flip() } }
+        m.pickKeys = { [weak self] in guard let s = self else { return }; s.panel.typing = true; s.panel.makeKeyAndOrderFront(nil); MainActor.assumeIsolated { Keys.shared.choose() } }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, _, c in
             let d = Unmanaged<AppDelegate>.fromOpaque(c!).takeUnretainedValue(); d.flip(); return noErr

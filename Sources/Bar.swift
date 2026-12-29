@@ -20,6 +20,7 @@ struct Orb: View {
 struct Bar: View {
     @ObservedObject var m: Model; var close: () -> Void
     @ObservedObject private var phone = Phone.shared
+    @ObservedObject private var keys = Keys.shared
     @FocusState private var typing: Bool
     var body: some View {
         VStack(spacing: 8) {
@@ -47,7 +48,14 @@ struct Bar: View {
                 Button("Check for updates") { Updater.shared.look(byHand: true) }
                 Divider()
             }
-            Button("Turn off (double-tap Caps Lock)") { close() }
+            Picker("Turn on and off with", selection: $keys.way) {
+                Text("Holding Shift").tag(Keys.Way.shift); Text("Holding Control").tag(Keys.Way.control); Text("Holding Option").tag(Keys.Way.option)
+                if let o = keys.own { Text(o.name).tag(Keys.Way.custom) }
+                Text("No keys").tag(Keys.Way.none)
+            }
+            Button("Choose your own keys…") { m.pickKeys() }
+            Divider()
+            Button("Turn off") { close() }
             Button("Quit eve") { NSApp.terminate(nil) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .init("JarvisFocus"))) { _ in typing = true }

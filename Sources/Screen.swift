@@ -283,8 +283,9 @@ final class Screen {
     #if TESTING
     static var practice = false
     static var frontApp: NSRunningApplication? { if let b = Back.here { return b.app }; return practice ? .current : NSWorkspace.shared.frontmostApplication }
-    static var trusted: Bool { practice || AXIsProcessTrusted() }
-    static var sight: Bool { practice || CGPreflightScreenCaptureAccess() }
+    static var pretend: (trusted: Bool, sight: Bool)?
+    static var trusted: Bool { pretend?.trusted ?? (practice || AXIsProcessTrusted()) }
+    static var sight: Bool { pretend?.sight ?? (practice || CGPreflightScreenCaptureAccess()) }
     #else
     static var frontApp: NSRunningApplication? { if let b = Back.here { return b.app }; return NSWorkspace.shared.frontmostApplication }
     static var trusted: Bool { AXIsProcessTrusted() }
@@ -400,7 +401,7 @@ final class Screen {
         #if TESTING
         if Screen.practice { try? await Task.sleep(nanoseconds: 200_000_000); return }
         #endif
-        guard let c = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true), var a = await thumb(c) else { return }
+        guard Screen.sight, let c = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true), var a = await thumb(c) else { return }
         while Date() < end, !stop() {
             try? await Task.sleep(nanoseconds: 80_000_000)
             guard let b = await thumb(c) else { return }; if Screen.differ(a, b) < 1.5 { return }; a = b

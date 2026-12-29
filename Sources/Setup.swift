@@ -15,7 +15,7 @@ struct Guide {
     struct Card: Hashable { var text = "", detail: String?, button: String?, progress = "" }
     /// Shown to everybody, so each of these has to stay true. Hiding the bar stops the microphone, Esc twice stops a job, and pictures of the screen are never written to disk.
     static let hears = "I only listen while I'm open.", stops = "Press Esc twice to stop me any time.", sees = "Your Mac calls this recording. Only your AI sees it, and I don't save any."
-    static let find = "Find eve in the list and switch it on.", back = "Switch on eve, then come back and press Continue."
+    static let find = "Find eve in the list and switch it on.", back = "Switch on eve and I'll carry on by myself."
     /// What is remembered between launches.
     struct Kept: Codable, Equatable { var had: Set<Int> = [], skipped: Set<Int> = [], seen = 0, plan: [Int] = [], asked: Int?, at: Date? }
 
@@ -23,7 +23,7 @@ struct Guide {
     private(set) var step: Step?, pressed = false, stuck = false, popup = false, since = Date.distantPast
     private var first = true
     /// Shown this many times without anything being switched on, it stops coming back by itself.
-    static let most = 3, patience = 40.0, recent = 3600.0
+    static let most = 1, patience = 40.0, recent = 3600.0
 
     func due(_ g: Grants) -> [Step] { Step.allCases.filter { g[$0] != .on && !kept.skipped.contains($0.rawValue) } }
     /// Only talking is needed to begin. Clicking and seeing are asked for once each, by the first job that can't be done without them, so opening an app or a folder never asks for anything.
@@ -110,7 +110,7 @@ final class Setup {
         if !ready { if g.mic != .on && !guide.kept.skipped.contains(0) || !guide.kept.plan.isEmpty, guide.kept.seen < Guide.most || !guide.kept.plan.isEmpty { m.card = .init() }; return }
         if guide.step != nil { return }; aside = m.busy
         settle(guide.open(g, Date()), g, tell: false)
-        if guide.step != nil { Log.add("set-up shown") }
+        if guide.step != nil { Log.add("set-up shown") } else if g.mic != .on, !aside { m.say("Microphone is off") }
     }
     /// From the menu: everything that is missing, even what was skipped.
     func again() { guide.close(); guide.kept.skipped = []; guide.kept.seen = 0; let g = Setup.now(); if guide.due(g).isEmpty { m.say("All set") } else { settle(guide.open(g, Date(), all: true), g) } }
@@ -127,6 +127,7 @@ final class Setup {
         if aside, !m.busy, m.question == nil, m.note == nil, !m.teach.watching { aside = false }
         if was == .mic, g.mic == .on { Setup.fetchVoice() }
         if was == .control, g.control == .on { m.allowed() }
+        if was == .sight, guide.pressed, g.sight != .on { Permissions.look { [weak self] in guard let self, self.guide.step == .sight, Permissions.mayReopen else { return }; self.act(.reopen) } }
         settle(end, g)
     }
     private func settle(_ e: Guide.End, _ g: Guide.Grants, tell: Bool = true) {
@@ -140,7 +141,7 @@ final class Setup {
     private func finished() {
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 3 - Date().timeIntervalSince(born))) { [weak self] in
             guard let self, !self.active else { return }
-            if !self.m.needSignIn, self.m.note == nil, self.m.question == nil, !self.m.busy { self.m.tell("All set! Try \(Setup.now().mic == .on ? "saying" : "typing"): open my downloads", detail: "Double-tap Caps Lock to turn me on or off. Right-click my bar for everything else.") }
+            if !self.m.needSignIn, self.m.note == nil, self.m.question == nil, !self.m.busy { self.m.tell("All set! Try \(Setup.now().mic == .on ? "saying" : "typing"): open my downloads", detail: "\(MainActor.assumeIsolated { Keys.shared.words }) to turn me on or off. Right-click my bar for everything else.") }
             self.done()
         }
     }
@@ -187,8 +188,8 @@ final class Setup {
         switch a {
         case .ask(.mic) where Setup.now().mic == .ask: AVCaptureDevice.requestAccess(for: .audio) { _ in }
         case .ask(.mic): Permissions.openPane("Microphone")
-        case .ask(.control): _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary); Permissions.openPane("Accessibility")
-        case .ask(.sight): _ = CGRequestScreenCaptureAccess(); Permissions.openPane("ScreenCapture")
+        case .ask(.control): Permissions.askedNow(.control); _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary); Permissions.openPane("Accessibility")
+        case .ask(.sight): Permissions.askedNow(.sight); _ = CGRequestScreenCaptureAccess(); Permissions.openPane("ScreenCapture")
         case .reopen: UserDefaults.standard.synchronize(); Permissions.reopen()
         case .fix(let s):
             Log.add("set-up fix")

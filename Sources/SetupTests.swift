@@ -68,7 +68,22 @@ enum SetupTests {
         // What the notes promise. Esc twice stops a job; one press, or two slow ones, doesn't.
         let d = AppDelegate(), e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
         d.m.tools.begin(); d.m.busy = true; d.esc(e); t("one Esc", d.m.busy && !d.m.tools.stopped); d.lastEsc = Date().addingTimeInterval(-3); d.esc(e); t("slow Esc", d.m.busy && !d.m.tools.stopped); d.esc(e); t("Esc twice stops", !d.m.busy && d.m.tools.stopped)
-        m.brain.reset(); q.brain.reset(); d.m.brain.reset()
+        m.brain.reset(); q.brain.reset(); d.m.brain.reset(); once(t, wait)
+    }
+    /// Each permission is asked for one time, whatever the user did about it.
+    private static func once(_ t: (String, Bool) -> Void, _ wait: (Double, () -> Bool) -> Void) {
+        let keys = ["askedControl", "askedSight", "reopenedToSee"], clean = { for k in keys { Permissions.store.removeObject(forKey: k) } }; clean(); Screen.pretend = (false, false); Permissions.pretendSees = false; Permissions.reopened = 0
+        defer { clean(); Screen.pretend = nil; Permissions.pretendSees = false; _ = Permissions.sees() }
+        Setup.pretend = nil; let m = Model(); m.tools.need = { [weak m] n in DispatchQueue.main.async { m?.need(n, again: true) } }; wait(1) { false }; m.clearNote()
+        m.need(.control, again: true); t("clicking is asked for", m.note?.hasPrefix("To do that, I need clicking") == true && m.noteButton != nil && Permissions.asked(.control)); m.clearNote(); m.stop()
+        for n in 0..<3 { m.need(.control, again: true); t("not asked again \(n)", m.note?.hasPrefix("I can't click or type yet") == true && m.noteButton == nil); m.clearNote() }
+        m.need(.control, again: false); t("still in the menu", m.note?.hasPrefix("Let's get clicking") == true); m.clearNote(); m.stop()
+        func shot() -> String { let tools = m.tools; tools.begin(); var out = "", over = false; Task.detached { let d = await tools.run("screenshot", [:]); out = ((d["content"] as? [[String: Any]])?.first?["text"] as? String) ?? "picture"; over = true }; wait(6) { over }; return out }
+        Screen.pretend = (true, false); m.need(.sight, again: true); t("seeing is asked for", m.note?.hasPrefix("To do that, I need screen access") == true && Permissions.asked(.sight)); m.clearNote(); m.stop()
+        for n in 0..<3 { let r = shot(); wait(0.3) { false }; t("a picture is wanted again \(n): \(r.prefix(60)) | \(m.note ?? "-")", r == Tools.blind && m.note == nil) }
+        // Switched on, but this eve was opened too early to know.
+        Permissions.pretendSees = true; let r = shot(); wait(2) { Permissions.reopened > 0 }; t("already on: it reopens and says nothing", r == Tools.wait && Permissions.reopened == 1 && m.note == nil); _ = shot(); wait(0.5) { false }; t("never round and round", Permissions.reopened == 1)
+        clean(); Permissions.pretendSees = false; _ = Permissions.sees(); m.clearNote(); m.stop(); m.need(.sight, again: false); Permissions.pretendSees = true; wait(5) { Permissions.reopened > 1 }; t("switched on while the note is up: carries on by itself", Permissions.reopened == 2); m.stop(); m.brain.reset()
     }
 
     /// Walks through every step in the running app with pretend switches and takes a picture of each note. JARVIS_SETUP=ask,off,off JARVIS_SETUPPIC=/folder/name-

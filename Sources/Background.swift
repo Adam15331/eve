@@ -125,6 +125,7 @@ final class Back: @unchecked Sendable {
     // MARK: Pictures of that one window, also when it is covered
     private func shot(_ part: CGRect? = nil) async throws -> (Data, Int, Int) {
         guard let app, !Safety.offLimits.contains(app.bundleIdentifier ?? ""), let f = frame else { throw Fail("Couldn't take the picture.") }
+        guard Screen.sight else { throw Fail(Tools.blind) }
         let title = window().map { AX.str($0, kAXTitleAttribute) } ?? "", c = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         func off(_ w: SCWindow) -> CGFloat { abs(w.frame.minX - f.minX) + abs(w.frame.minY - f.minY) + abs(w.frame.width - f.width) + abs(w.frame.height - f.height) + (w.title == title ? 0 : 10) }
         guard let w = c.windows.filter({ $0.owningApplication?.processID == app.processIdentifier }).min(by: { off($0) < off($1) }), off(w) < 60 else { throw Fail("Couldn't take the picture.") }
