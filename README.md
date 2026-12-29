@@ -61,6 +61,8 @@ Two more permissions come up once each, the first time a job really needs them:
 
 To do both at the start instead, right-click the bar and choose **Set up eve**.
 
+**Right-click eve's bar for its menu.** It's easy to miss. Right-click the bar at the top of the screen, not the Dock icon. That's where you use it from your phone, choose Claude or ChatGPT, set it up again, and turn the dragon on or off.
+
 You can stop eve at any time by pressing Esc twice.
 
 To update eve later, run `git pull` and `zsh build.sh` in the same folder. The permissions stay on. If your eve is from before 29 December 2026, macOS asks one last time.
@@ -81,6 +83,7 @@ The first build makes a signing key that stays on your Mac, in `Library/Applicat
 You can give this page's link to an AI and ask it to help. Notes for that AI:
 
 - **You are finished when** eve is open, the microphone is allowed, one AI is signed in, and "open my downloads" opens the Downloads folder. Accessibility and screen access come later, when a job needs them. Don't send the person to switch them on first.
+- **Before you finish, tell the person about the menu,** because nothing on screen shows it's there: "Right-click eve's bar at the top of your screen, not the Dock icon, to see everything else it can do, like using it from your phone or teaching it a job. Press Esc twice to stop it."
 - Check first: Apple chip, macOS 26 or newer, and Apple's command line tools. `build.sh` checks these too. If it stops, pass on its reason and fix that; don't change the source.
 - Ask which AI the person already uses, Claude or ChatGPT, and set up only that one. It uses their own plan.
 - If Claude is too old or signed out, update it (`claude update`) or have the person sign in. Don't tell them to switch to ChatGPT.

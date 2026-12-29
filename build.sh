@@ -31,6 +31,8 @@ xattr -cr "$A"
 # Signs eve with a key made on this Mac the first time, and kept only here. macOS then sees every later build as the same app, so nobody has to say yes to everything again.
 K=${EVE_KEYS:-~/Library/Application\ Support/eve-signing}; KC="$K/eve.keychain-db"
 newkey() {
+  # Left over from a first try that was cut short: out of the way, never deleted.
+  [[ -e "$KC" ]] && { mv "$KC" "$KC.old-$(date +%s)" || return 1; }
   mkdir -p "$K" && chmod 700 "$K" && (umask 077; /usr/bin/openssl rand -hex 24 > "$K/pass") || return 1
   local t; t=$(mktemp -d) || return 1
   printf '[req]\ndistinguished_name=d\nx509_extensions=x\nprompt=no\n[d]\nCN=eve on this Mac\n[x]\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\nbasicConstraints=critical,CA:false\n' > "$t/c"
@@ -39,7 +41,7 @@ newkey() {
   security create-keychain -p "$(<"$K/pass")" "$KC" && security set-keychain-settings "$KC" &&
   security import "$t/k.p12" -k "$KC" -P "$(<"$K/pass")" -T /usr/bin/codesign >/dev/null 2>&1 &&
   security set-key-partition-list -S apple-tool:,apple: -s -k "$(<"$K/pass")" "$KC" >/dev/null 2>&1
-  local ok=$?; rm -rf "$t"; return $ok
+  local ok=$?; rm -rf "$t"; (( ok )) && rm -f "$K/cert.pem"; return $ok
 }
 sign() {
   [[ -s "$K/cert.pem" && -s "$K/pass" && -f "$KC" ]] || newkey || return 1
@@ -68,4 +70,5 @@ if [[ -n "$(running)" ]]; then
   [[ -z "$(running)" ]] || kill -9 $(running) 2>/dev/null || true
 fi
 mkdir -p ~/Applications; rsync -a --delete "$A/" "$app/"; open "$app"; echo "eve is in your Applications folder, and open."
+echo "Good to know: right-click eve's bar at the top of the screen (not the Dock icon) for its menu. Teaching it a job, using it from your phone, choosing Claude or ChatGPT and the dragon are all in there."
 if [[ -n "$old" && "$old" != "$(mark "$app")" ]]; then echo "Your Mac will ask for eve's permissions one more time. After this they stay on when you update."; fi
