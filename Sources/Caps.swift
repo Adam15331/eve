@@ -11,9 +11,9 @@ struct TwoTaps {
         guard on != w else { return false }
         was = on
         // A letter in between is somebody writing a capital.
-        if let f = first, now - f < 0.7, typed > now - f { first = nil; return true }
+        if let f = first, now - f < 1.2, typed > now - f { first = nil; return true }
         // Caps Lock hit by accident comes in the middle of typing.
-        first = typed > 0.5 ? now : nil; return false
+        first = typed > 0.35 ? now : nil; return false
     }
     mutating func forget() { was = nil; first = nil }
 }
@@ -26,8 +26,8 @@ struct TwoSwitches {
         guard s != now else { return false }
         let from = now; now = s
         if other { left = nil; return false }
-        if let l = left, l.from == s, t - l.at < 0.7, typed > t - l.at { left = nil; return true }
-        left = typed > 0.5 ? (from, t) : nil; return false
+        if let l = left, l.from == s, t - l.at < 1.2, typed > t - l.at { left = nil; return true }
+        left = typed > 0.35 ? (from, t) : nil; return false
     }
 }
 
