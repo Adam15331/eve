@@ -73,7 +73,7 @@ To change it, right-click the bar. **Turn on and off with** has holding Control,
 
 You can stop eve at any time by pressing Esc twice.
 
-**eve updates itself.** Every few hours it checks this page. If there is a new version, it builds it while you're away from the Mac and changes over when eve isn't in use. The permissions stay on. If a new version doesn't build or won't open, the old one stays. To check now, right-click the bar and choose **Check for updates**. To turn this off, untick **Update by itself** there.
+**eve updates itself.** Every few hours it checks this page. If there is a new version, it builds it while you're away from the Mac and changes over when eve isn't in use, even if its bar is open. The permissions stay on. If a new version doesn't build or won't open, the old one stays. To check now, right-click the bar and choose **Check for updates**. To turn this off, untick **Update by itself** there.
 
 - Each version is signed by the maker, and eve refuses one that isn't. You are still trusting the maker's updates, so turn this off if you'd rather read the code first.
 - If you change the code, your copy never updates itself.
