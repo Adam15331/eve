@@ -73,7 +73,7 @@ To change it, right-click the bar. **Turn on and off with** has holding Control,
 
 You can stop eve at any time by pressing Esc twice.
 
-**eve updates itself.** Every few hours it checks this page. If there is a new version, it builds it while you're away from the Mac and changes over when eve isn't in use, even if its bar is open. The permissions stay on. If a new version doesn't build or won't open, the old one stays. To check now, right-click the bar and choose **Check for updates**. To turn this off, untick **Update by itself** there.
+**eve updates itself.** It checks this page every minute. A new version is built quietly in the background, which takes a minute or two, and eve changes over as soon as it isn't in use. If its bar is open, it waits for a short pause. It never does this in the middle of a job, and it waits while you play a game or use Low Power Mode. The permissions stay on. If a new version doesn't build or won't open, the old one stays. To check now, right-click the bar and choose **Check for updates**. To turn this off, untick **Update by itself** there.
 
 - Each version is signed by the maker, and eve refuses one that isn't. You are still trusting the maker's updates, so turn this off if you'd rather read the code first.
 - If you change the code, your copy never updates itself.
@@ -119,7 +119,7 @@ That is the first move. Finishing a whole job takes longer, depending on how man
 - When a job needs the AI, what's on your screen (the words and buttons in the window you are using, or a picture of it) is sent to your own Claude or ChatGPT, so to Anthropic or OpenAI. Simple things like "open my downloads" send nothing.
 - eve doesn't save pictures or video of your screen.
 - While phone control is on, a picture of your screen goes to your phone over your own Wi-Fi.
-- To look for updates, eve asks GitHub for one small file. It sends nothing about you.
+- To look for updates, eve asks GitHub once a minute whether this page has changed. It sends nothing about you.
 - Your voice is turned into words on your Mac. The sound is never sent anywhere.
 - Finding pages from your browser history is off until you turn it on. The history is never sent anywhere.
 
