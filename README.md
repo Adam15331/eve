@@ -54,14 +54,18 @@ zsh build.sh
 4. Sign in to **one** AI: [Claude Code](https://claude.com/claude-code) **or** the [ChatGPT app](https://chatgpt.com/download). You don't need both.
 5. When eve says "All set! Try saying: open my downloads", try it.
 
-Two more permissions come up once each, the first time a job really needs them:
+Two more permissions come up **once each**, the first time a job really needs them. If you say no, eve doesn't ask again:
 
 - **Accessibility**, so it can click and type for you.
 - **Screen & System Audio Recording**, so it can find buttons that can only be seen in a picture. The Mac calls this recording, but eve doesn't save any pictures or video of your screen.
 
+To turn them on later, right-click the bar and choose **Allow control of the Mac** or **Allow seeing the screen**. macOS itself may check with you now and then about screen access. That question comes from your Mac, and eve can't switch it off.
+
 To do both at the start instead, right-click the bar and choose **Set up eve**.
 
-**Turn eve on and off by double-tapping Caps Lock.** Use two normal taps, because a Mac ignores very quick ones. Off means it stops what it's doing and stops listening. Caps Lock itself ends up as it was, and eve only looks at whether Caps Lock is on, not at what you type. Control + Option + J does the same.
+**Turn eve on and off by holding Shift** for about a second, by itself. Off means it stops what it's doing and stops listening. Typing capitals or Shift-clicking doesn't set it off, and it's ignored in games. eve only looks at whether that key is down, not at what you type.
+
+To change it, right-click the bar. **Turn on and off with** has holding Control, holding Option or no keys, and **Choose your own keys** lets you press the ones you want, such as Control + Option + K.
 
 **Say "stop" to stop a job.** Say it again and eve turns off.
 
@@ -91,7 +95,7 @@ The first build makes a signing key that stays on your Mac, in `Library/Applicat
 You can give this page's link to an AI and ask it to help. Notes for that AI:
 
 - **You are finished when** eve is open, the microphone is allowed, one AI is signed in, and "open my downloads" opens the Downloads folder. Accessibility and screen access come later, when a job needs them. Don't send the person to switch them on first.
-- **Before you finish, tell the person how to turn eve on and off, and about the menu,** because nothing on screen shows either: "Double-tap Caps Lock to turn eve on, and double-tap it again to turn it off. Use normal taps, not very fast ones. Right-click eve's bar at the top of your screen, not the Dock icon, to see everything else it can do, like using it from your phone or teaching it a job. Say 'stop' or press Esc twice to stop it."
+- **Before you finish, tell the person how to turn eve on and off, and about the menu,** because nothing on screen shows either: "Hold Shift for about a second to turn eve on, and again to turn it off. You can change that to any keys you like in its menu. Right-click eve's bar at the top of your screen, not the Dock icon, to see everything else it can do, like using it from your phone or teaching it a job. Say 'stop' or press Esc twice to stop it."
 - Check first: Apple chip, macOS 26 or newer, and Apple's command line tools. `build.sh` checks these too. If it stops, pass on its reason and fix that; don't change the source.
 - Ask which AI the person already uses, Claude or ChatGPT, and set up only that one. It uses their own plan.
 - If Claude is too old or signed out, update it (`claude update`) or have the person sign in. Don't tell them to switch to ChatGPT.

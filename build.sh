@@ -91,6 +91,6 @@ if [[ -n "$(running)" ]]; then
 fi
 mkdir -p ~/Applications; rsync -a --delete "$A/" "$app/"; open "$app"; echo "eve is in your Applications folder, and open."
 if (( n > 0 )); then echo "From now on eve updates itself."; fi
-echo "Good to know: double-tap Caps Lock to turn eve on, and double-tap it again to turn it off. Two normal taps, not very fast ones."
+echo "Good to know: hold Shift for about a second to turn eve on, and again to turn it off. To use other keys, right-click its bar."
 echo "Also, right-click eve's bar at the top of the screen (not the Dock icon) for its menu. Teaching it a job, using it from your phone, choosing Claude or ChatGPT and the dragon are all in there."
 if [[ -n "$old" && "$old" != "$(mark "$app")" ]]; then echo "Your Mac will ask for eve's permissions one more time. After this they stay on when you update."; fi
