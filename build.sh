@@ -41,7 +41,7 @@ cat > "$A/Contents/Info.plist" <<P
 <key>LSMinimumSystemVersion</key><string>26.0</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/>
 <key>NSRemindersFullAccessUsageDescription</key><string>So eve can add reminders for you when you ask.</string>
 <key>NSCalendarsWriteOnlyAccessUsageDescription</key><string>So eve can add events for you when you ask. It can't see what's already in your calendar.</string>
-<key>NSAppleEventsUsageDescription</key><string>So eve can make notes and change simple settings when you ask.</string>
+<key>NSAppleEventsUsageDescription</key><string>So eve can play music, make notes and change simple settings when you ask.</string>
 <key>NSDesktopFolderUsageDescription</key><string>So eve can find and tidy your files when you ask.</string>
 <key>NSDocumentsFolderUsageDescription</key><string>So eve can find and tidy your files when you ask.</string>
 <key>NSDownloadsFolderUsageDescription</key><string>So eve can find and tidy your files when you ask.</string>
