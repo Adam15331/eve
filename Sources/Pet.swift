@@ -38,19 +38,29 @@ final class PetHost {
     /// Which pet, or -1 for none.
     static var kind: Int { get { UserDefaults.standard.object(forKey: "petKind") as? Int ?? 5 } set { UserDefaults.standard.set(newValue, forKey: "petKind") } }
     static var on: Bool { names.indices.contains(kind) }
+    static let places: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+    /// Whether one of these windows fills the screen, but for the strip beside the camera.
+    static func fills(_ w: [CGRect], _ s: CGRect) -> Bool { w.contains { $0.width >= s.width - 1 && $0.height >= s.height - 40 } }
+    /// A full-screen game is in front, where a pet would only be in the way.
+    private static func gaming(_ s: NSScreen) -> Bool {
+        guard let a = NSWorkspace.shared.frontmostApplication, MainActor.assumeIsolated({ Keys.plays(a) }) else { return false }
+        let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return fills(l.filter { $0[kCGWindowOwnerPID as String] as? pid_t == a.processIdentifier }.compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }, s.frame)
+    }
+    private var away = false, lookedAt = Date.distantPast
     private let m: Model, state = PetState(), panel: NSPanel; private var timer: Timer?, was = false, done = Date.distantPast, stir = Date(), target: (at: CGPoint, when: Date)?, speaking = false, quietAt = Date.distantPast, mouthOff = Date.distantPast, moved = Date.distantPast, corner = 0
     init(_ m: Model) {
         self.m = m
         panel = NSPanel(contentRect: .init(x: 0, y: 0, width: PetHost.size, height: PetHost.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.level = .floating; panel.hidesOnDeactivate = false; panel.ignoresMouseEvents = true
-        // Not over full-screen apps and games.
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenNone]; panel.contentView = NSHostingView(rootView: PetView(s: state))
+        // Over full-screen apps too, like eve's bar. Full-screen games are left alone: see `live`.
+        panel.collectionBehavior = PetHost.places; panel.contentView = NSHostingView(rootView: PetView(s: state))
     }
     /// Shown while Eve is open.
     func show(_ up: Bool) {
         guard up, PetHost.on else { timer?.invalidate(); timer = nil; speaking = false; state.talks = false; panel.orderOut(nil); return }
         if state.kind != PetHost.kind { state.kind = PetHost.kind; done = Date() }        // a new pet says hello
-        guard timer == nil else { return }; speaking = false; state.talks = false; stir = Date(); corner = 0; if let s = screen { panel.setFrameOrigin(PetHost.spots(s.visibleFrame)[0]) }; panel.orderFrontRegardless()
+        guard timer == nil else { return }; speaking = false; state.talks = false; stir = Date(); corner = 0; away = false; lookedAt = .distantPast; if let s = screen { panel.setFrameOrigin(PetHost.spots(s.visibleFrame)[0]) }; panel.orderFrontRegardless()
         let t = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in self?.live() }; t.tolerance = 0.05; RunLoop.main.add(t, forMode: .common); timer = t
     }
     /// Eve is about to click here: the pet looks at it.
@@ -81,6 +91,10 @@ final class PetHost {
     }
     static func gaze(from c: CGPoint, to p: CGPoint) -> CGSize { let x = p.x - c.x, y = c.y - p.y, d = max(60, hypot(x, y)); func r(_ v: CGFloat) -> CGFloat { (v / d * 10).rounded() / 10 }; return .init(width: r(x), height: r(y)) }
     private func live() {
+        if Date().timeIntervalSince(lookedAt) > 1, let s = screen {
+            lookedAt = Date(); let g = PetHost.gaming(s); if g != away { away = g; if g { panel.orderOut(nil) } else { panel.orderFrontRegardless() } }
+        }
+        if away { return }
         // Behind a full-screen game, or on a dark or locked screen, it costs nothing.
         let dark = m.locked || !panel.occlusionState.contains(.visible); if dark != state.still { state.still = dark }; if dark { return }
         guard let s = screen else { return }; let now = Date(), mouse = NSEvent.mouseLocation, spots = PetHost.spots(s.visibleFrame), busy = m.busy

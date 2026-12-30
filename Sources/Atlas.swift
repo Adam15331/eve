@@ -8,7 +8,7 @@ final class Atlas {
     static let most = 40
     private static let kinds: Set<String> = ["AXButton", "AXLink", "AXTab", "AXRadioButton", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXSwitch", "AXTextField", "AXSearchField", "AXCell", "AXRow"]
     static func covers(_ bundle: String) -> Bool { !bundle.isEmpty && !Safety.isBrowser(bundle) && !Safety.messaging.contains(bundle) && !Safety.offLimits.contains(bundle) && !Shell.covers(bundle) && !bundle.lowercased().contains("mail") }
-    private static func fit(_ s: String) -> Bool { (2...32).contains(s.count) && !s.contains("\n") && !Safety.hasCardNumber(s) && s.filter(\.isNumber).count < 4 }
+    private static func fit(_ s: String) -> Bool { (2...32).contains(s.count) && !s.contains(where: \.isNewline) && !Safety.hasCardNumber(s) && s.filter(\.isNumber).count < 4 }
     /// A click brought up something new.
     func learn(_ clicked: Item, _ before: Look, _ after: Look) {
         guard before.pid == after.pid, before.bundle == after.bundle, Atlas.covers(after.bundle), after.problem == nil, !after.loading, Atlas.fit(clicked.label), !after.items.contains(where: { $0.el.map(AX.isSecure) ?? false }) else { return }
@@ -33,5 +33,8 @@ final class Atlas {
         }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
+    #if TESTING
+    func fits(_ s: String) -> Bool { Atlas.fit(s) }
+    #endif
     func wipe() { lock.withLock { apps = [:] } }
 }

@@ -12,6 +12,9 @@ enum PetTests {
         t("pet dodges", (0..<3).allSatisfy { n in PetHost.dodge(n, mouse: c(n), spots: s).map { $0 != n } ?? false } && PetHost.dodge(0, mouse: .init(x: 700, y: 500), spots: s) == nil)
         t("the pet talks beside its bubble", { let p = CGRect(origin: PetHost.perch(v), size: .init(width: PetHost.size, height: PetHost.size)), b = NotePanel.spot(.init(width: 300, height: 91), v, beside: true), c = NotePanel.spot(.init(width: 480, height: 300), v, beside: true); return v.contains(p) && v.contains(c) && b.minX == c.minX && b.maxY == c.maxY && b.minX + 22 > p.maxX - 12 && abs(b.maxY - 46 - p.midY) < 4 }())
         t("the mouth stops", PetHost.mouth("Done") < 1.2 && PetHost.mouth(String(repeating: "a ", count: 500)) == 6)
+        t("the pet is there over full-screen apps", PetHost.places.contains(.fullScreenAuxiliary) && !PetHost.places.contains(.fullScreenNone) && PetHost.places.contains(.canJoinAllSpaces))
+        t("the pet is on unless turned off", UserDefaults.standard.object(forKey: "petKind") != nil || PetHost.on && PetHost.names[PetHost.kind] == "Baby dragon")
+        t("a full-screen game is told from one in a window", { let s = CGRect(x: 0, y: 0, width: 1710, height: 1107); return PetHost.fills([.init(x: 0, y: 34, width: 1710, height: 1073)], s) && PetHost.fills([s], s) && !PetHost.fills([.init(x: 0, y: 34, width: 1710, height: 900)], s) && !PetHost.fills([.init(x: 200, y: 100, width: 1280, height: 720)], s) && !PetHost.fills([], s) }())
         t("pet looks", PetHost.gaze(from: .init(x: 1400, y: 100), to: .init(x: 100, y: 100)).width == -1 && PetHost.gaze(from: .zero, to: .init(x: 0, y: 500)).height == -1 && PetHost.gaze(from: .zero, to: .zero) == .zero)
     }
     /// A picture of every mood, without opening a window.

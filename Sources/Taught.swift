@@ -19,18 +19,15 @@ final class Taught {
     static let shared = Taught(Brain.home.appendingPathComponent("taught.json"))
     #endif
     private let url: URL, lock = NSLock(); private var jobs: [Job]
-    init(_ u: URL) { url = u; jobs = (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode([Job].self, from: $0) } ?? [] }
-    /// Only the user can read the file, from the moment it exists.
-    private func save() -> Bool {
-        guard let d = try? JSONEncoder().encode(jobs) else { return false }
-        let t = url.path + ".new"; unlink(t); let fd = open(t, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600); guard fd >= 0 else { return false }
-        let ok = (try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).write(contentsOf: d)) != nil; close(fd)
-        guard ok, rename(t, url.path) == 0 else { unlink(t); return false }; return true
+    init(_ u: URL) {
+        url = u; let (j, mended) = Saved.load(u, whole: { try? JSONDecoder().decode([Job].self, from: $0) }, rest: { Saved.each(Job.self, in: $0) })
+        jobs = j ?? []; if mended, !jobs.isEmpty { _ = save() }
     }
+    private func save() -> Bool { guard let d = try? JSONEncoder().encode(jobs) else { return false }; return Saved.write(d, url) }
     var names: [String] { lock.withLock { jobs.map(\.name) } }
     @discardableResult func keep(_ j: Job) -> Bool { lock.withLock { jobs.removeAll { Taught.squash($0.name) == Taught.squash(j.name) }; jobs.append(j); return save() } }
     @discardableResult func forget(_ name: String) -> Bool { lock.withLock { jobs.removeAll { $0.name == name }; return save() } }
-    func wipe() { lock.withLock { jobs = []; unlink(url.path); unlink(url.path + ".new") } }
+    func wipe() { lock.withLock { jobs = []; Saved.wipe(url) } }
 
     // Names. Speech is often misheard: "home work set up" is "homework setup".
     private static let filler: Set<String> = ["the", "my", "a", "an", "please", "job", "task", "routine"]

@@ -88,7 +88,7 @@ final class Teach: ObservableObject {
         }
         if let f = fresh, let n = called, Teach.recent(f.at, 120), var j = store.exact(f.name) {
             if let o = store.exact(n), o.name != j.name { m.tell("You already have a job called “\(o.name)”. Pick another name."); return true }        // never lose the other one
-            store.forget(j.name); j.name = n; store.keep(j); fresh = (n, Date()); m.tell("Changed to “\(n)”."); return true }
+            let old = j; store.forget(j.name); j.name = n; if !store.keep(j) { store.forget(n); store.keep(old); m.tell("I couldn't save that name."); return true }; fresh = (n, Date()); m.tell("Changed to “\(n)”."); return true }
         if let w = waiting, Teach.recent(w.at, 900), !m.busy {
             if Teach.cancels.contains(b) || Model.stops(raw) { waiting = nil; m.clearNote(); m.say("Stopped"); return true }
             if Teach.goes.contains(b) { goOn(); return true }
@@ -99,7 +99,7 @@ final class Teach: ObservableObject {
             begin(w.name); return true
         }
         if Teach.lists.hits(Direct.trim(raw)) { let n = store.names; m.tell(n.isEmpty ? "Nothing yet. Say “watch me” and show me a job." : "I can do: " + n.joined(separator: ", ") + ".", answer: true); return true }
-        if let j = dropped(raw) { store.forget(j.name); if fresh?.name == j.name { fresh = nil }; m.tell("Forgot “\(j.name)”."); return true }
+        if let j = dropped(raw) { guard store.forget(j.name) else { store.keep(j); m.tell("I couldn't forget “\(j.name)”, because its file can't be changed."); return true }; if fresh?.name == j.name { fresh = nil }; m.tell("Forgot “\(j.name)”."); return true }
         return false
     }
     private func dropped(_ raw: String) -> Taught.Job? { Taught.take(Teach.drops, Direct.trim(raw)).flatMap { store.exact($0[1]) } }
@@ -173,13 +173,16 @@ final class Teach: ObservableObject {
 struct WatchSign: View {
     @ObservedObject var t: Teach
     @State private var dim = false
+    @Environment(\.accessibilityReduceMotion) private var calm
     var body: some View {
         HStack(spacing: 10) {
-            Circle().fill(.red).frame(width: 10, height: 10).opacity(dim ? 0.35 : 1).animation(.easeInOut(duration: 0.8).repeatForever(), value: dim)
+            Circle().fill(.red).frame(width: 10, height: 10).opacity(dim && !calm ? 0.35 : 1).animation(WatchSign.blink(calm), value: dim)
             Text("Watching you").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
             button("Done", main: true) { t.finish() }; button("Cancel", main: false) { t.cancel() }
-        }.padding(.leading, 14).padding(.trailing, 8).frame(height: 42).background(Capsule().fill(.black)).shadow(color: .black.opacity(0.25), radius: 8, y: 3).padding(14).fixedSize().onAppear { dim = true }
+        }.padding(.leading, 14).padding(.trailing, 8).frame(height: 42).background(Capsule().fill(.black)).shadow(color: .black.opacity(0.25), radius: 8, y: 3).padding(14).fixedSize().onAppear { dim = !calm }.onChange(of: calm) { dim = !calm }
     }
+    /// With Reduce Motion the light stays on.
+    static func blink(_ calm: Bool) -> Animation? { calm ? nil : .easeInOut(duration: 0.8).repeatForever() }
     private func button(_ s: String, main: Bool, _ go: @escaping () -> Void) -> some View {
         Button(action: go) { Text(s).font(.system(size: 13, weight: .semibold)).foregroundStyle(main ? .black : .white).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(main ? .white : .white.opacity(0.2))) }.buttonStyle(.plain)
     }

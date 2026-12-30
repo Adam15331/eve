@@ -344,9 +344,9 @@ struct Hands {
         }
     }
     var key: (String, Set<String>) -> Void = { k, mods in
-        guard let c = Screen.keys[k] else { return }; var f: CGEventFlags = []
+        guard let c = Screen.stroke(k, mods) else { return }; var f: CGEventFlags = c.shift ? .maskShift : []
         for (m, x) in [("cmd", CGEventFlags.maskCommand), ("shift", .maskShift), ("alt", .maskAlternate), ("ctrl", .maskControl)] where mods.contains(m) { f.insert(x) }
-        for down in [true, false] { let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(c), keyDown: down); e?.flags = f; send(e); usleep(down ? 35_000 : 5_000) }
+        for down in [true, false] { let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(c.code), keyDown: down); e?.flags = f; send(e); usleep(down ? 35_000 : 5_000) }
     }
     /// Moves the page by its own scroll bar, or by bringing something further on into view. `far`: things out of sight, nearest first.
     var scroll: (Item?, Look, String, Int, () -> [Item]) -> Bool = { on, l, dir, px, far in
@@ -482,6 +482,7 @@ extension Tools {
         }
         let (v, x) = try check(); guard Safety.textual.contains(x.role) || Back.hides(x) else { throw Fail("No text box is chosen. Click the right one first.", look: true) }
         try await passes(v)
+        if Shell.answers(s, bundle: before.bundle, title: before.title, focus: x.hint + " " + x.label, screen: x.value, typed: written) { throw Fail(Shell.yours) }
         if try await b.turn(self) { throw Fail("The screen changed.", look: true) }
         let (w, y) = try check(); if case .refuse(let why) = w { throw Fail(why) }
         if y.role != x.role || y.label != x.label || y.value != x.value { throw Fail("What's in the box changed.", look: true) }
@@ -500,7 +501,7 @@ extension Tools {
         try await b.turn(self)
         let alias = ["command": "cmd", "option": "alt", "opt": "alt", "control": "ctrl", "esc": "escape", "backspace": "delete"]
         let parts = try str(a, "keys").lowercased().replacingOccurrences(of: " ", with: "").split(separator: "+").map { alias[String($0)] ?? String($0) }, mods = Set(parts.dropLast())
-        guard let k = parts.last, Screen.keys[k] != nil else { throw Fail("Unknown key.") }
+        guard let k = parts.last, Screen.stroke(k, mods) != nil else { throw Fail(Screen.missing(parts.last ?? "")) }
         guard mods.isSubset(of: ["cmd", "alt", "ctrl", "shift"]) else { throw Fail("Unknown shortcut.") }
         if mods.contains("cmd"), ["c", "x"].contains(k) { throw Fail("Copying would replace what the user has copied. Read it on the screen and type it instead.") }
         if k.count == 1, k.first!.isNumber { if Safety.completesCard(typed, k) { throw Fail("That looks like a card number. The user must type payment details.") }; typed = (typed + [k]).suffix(24) }

@@ -55,7 +55,7 @@ enum TripTests {
     static func run(_ t: (String, Bool) -> Void) {
         if let o = ProcessInfo.processInfo.environment["JARVIS_ONLY"], o != "trips-rule" { PhoneTests.run(t) }
         let quick = ProcessInfo.processInfo.environment["JARVIS_ONLY"] == "trips-rule"        // only the judgement, in seconds
-        if !quick { ShellTests.run(t); PetTests.run(t); TeachTests.run(t); BackTests.run(t) }
+        if !quick { FixesTests.run(t); FixesVideo.run(t); FixesUpdate.run(t); FixesControl.run(t); FixesRest.run(t); ShellTests.run(t); PetTests.run(t); TeachTests.run(t); BackTests.run(t) }
         func S(_ l: [String], title: String = "Hall", dialog: Bool = false) -> Look { var k = FakeScreen.page(l, title: title); k.pid = NSRunningApplication.current.processIdentifier; k.dialog = dialog; return k }
         // The judgement on its own.
         func plain(_ from: Look, _ to: Look, _ kind: String = "click", say: String = "Clicked \"A\".", first: String? = nil) -> Bool {

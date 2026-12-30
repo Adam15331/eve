@@ -42,29 +42,47 @@ enum Facts {
 final class Timers {
     static let shared = Timers()
     struct One: Codable, Equatable { var end: Date, name: String }
-    private(set) var all: [One] = []; private var clock: Timer?; var ring: (String) -> Void = { _ in }
+    private(set) var all: [One] = []; private var clock: Timer?, asked: Date?; var ring: (String) -> Void = { _ in }
     var on: Bool { !all.isEmpty }
     func begin(_ ring: @escaping (String) -> Void) {
-        self.ring = ring; if let d = UserDefaults.standard.data(forKey: "timers"), let a = try? JSONDecoder().decode([One].self, from: d) { all = a.filter { $0.end > Date().addingTimeInterval(-600) } }; keep()
+        self.ring = ring; if let d = UserDefaults.standard.data(forKey: "timers"), let a = try? JSONDecoder().decode([One].self, from: d) { all = a }; check()
     }
     private func keep() {
         #if !TESTING
         UserDefaults.standard.set(try? JSONEncoder().encode(all), forKey: "timers")
         #endif
         clock?.invalidate(); clock = nil; guard let n = all.map(\.end).min() else { return }
-        let t = Timer(fire: n, interval: 0, repeats: false) { [weak self] _ in self?.done() }; t.tolerance = 0.1; RunLoop.main.add(t, forMode: .common); clock = t
+        let t = Timer(fire: n, interval: 0, repeats: false) { [weak self] _ in self?.check() }; t.tolerance = 0.1; RunLoop.main.add(t, forMode: .common); clock = t
     }
-    private func done() { let now = Date().addingTimeInterval(0.2), up = all.filter { $0.end <= now }; all.removeAll { $0.end <= now }; keep(); for u in up { ring("Time's up: your \(u.name) is done.") } }
+    /// Rings what is due. The Mac's own clock for this stands still while it sleeps, so it is also called when the Mac wakes, and when eve starts: a timer that ran out meanwhile is told, never dropped.
+    func check(now: Date = Date()) { let up = all.filter { $0.end <= now.addingTimeInterval(0.2) }.sorted { $0.end < $1.end }; all.removeAll { up.contains($0) }; keep(); if !up.isEmpty { ring(Timers.told(up, now: now)) } }
+    /// One line for all of them, since a second note would cover the first. `late`: how long ago it ran out while nobody was there to ring.
+    static func told(_ up: [One], now: Date) -> String {
+        up.map { o in let late = Int(now.timeIntervalSince(o.end)); return late < 20 ? "Time's up: your \(o.name) is done." : "Your \(o.name) finished \(ago(late)) ago, while your Mac was asleep or I was off." }.joined(separator: "\n")
+    }
+    private static func ago(_ n: Int) -> String { n < 60 ? "\(n) seconds" : n < 3600 ? said(n / 60 * 60) : n < 86_400 ? said(n / 3600 * 3600) : n < 172_800 ? "a day" : "\(n / 86_400) days" }
     /// What was asked, as a short key, or nil if it isn't about a timer.
     static func key(_ want: String, running: Bool = shared.on) -> String? {
         let t = Instant.plain(want).replacing(#/^(?:i need|i want|give me|can i have|can i get) /#, with: ""); guard t.count < 90 else { return nil }
-        if t.wholeMatch(of: #/(?:cancel|stop|turn off|delete|end|clear|remove) (?:the |my |all |all the |that |all my )?timers?/#) != nil { return "timer-" }
+        // "The pasta one", right after being asked which.
+        if let a = shared.asked, Date().timeIntervalSince(a) < 60, shared.on {
+            if t.wholeMatch(of: #/(?:all|both|all of them|both of them|every one|all timers)/#) != nil { return "timer-all" }
+            let w = t.replacing(#/^the | (?:one|timer|timer one)$/#, with: ""); if !pick(w, shared.all, now: Date()).isEmpty { return "timer-:" + w }
+        }
+        if let m = t.wholeMatch(of: #/(?:cancel|stop|turn off|delete|end|clear|remove) (?:(?:the|my|that|this|a|all|all the|all my|all of the|all of my|both|both the|both my|every) )?(?:(.+?) )?(timers?)(?: for (?:my |the )?([a-z ]+))?/#) {
+            let which = [m.1, m.3].compactMap { $0.map(String.init) }.joined(separator: " "), many = m.2 == "timers" || t.contains(#/ (?:all|both|every) /#)
+            // "Cancel the timer" with several going doesn't say which.
+            if which.isEmpty { return many ? "timer-all" : shared.all.count > 1 ? "timer-:" : "timer-" }
+            return running || length(which) != nil ? "timer-:" + which : nil
+        }
         if running, t.wholeMatch(of: #/(?:how long|how much time|how much longer|how much)(?: is| do i have| have i got)?(?: left| to go| remaining)?(?: on (?:the |my )?timer| is left| left)*|(?:check|what's|show me|how's) (?:on )?(?:the |my )?timer(?: at| on)?/#) != nil { return "timer?" }
         let set = #/(?:(?:set|start|put|make|create|begin|run)(?: me)?(?: on)? )?(?:a |an |another |the |my )?(?:new )?/#
         guard t.contains("timer"), let s = t.prefixMatch(of: set) else { return nil }
         let r = String(t[s.range.upperBound...])
         if let m = r.wholeMatch(of: #/timer (?:for |of |to |at )?(.+?)(?: for (?:my |the )?([a-z ]+))?/#), let n = length(String(m.1)) { return "timer:\(n):\(m.2.map(String.init) ?? "")" }
         if let m = r.wholeMatch(of: #/(.+?) timer(?: for (?:my |the )?([a-z ]+))?/#), let n = length(String(m.1)) { return "timer:\(n):\(m.2.map(String.init) ?? "")" }
+        // "A pasta timer for 20 minutes."
+        if let m = r.wholeMatch(of: #/(?:(?:a|an|another|the|my) )?([a-z]+(?: [a-z]+)?) timer (?:for |of |to |at )?(.+)/#), length(String(m.1)) == nil, let n = length(String(m.2)) { return "timer:\(n):\(m.1)" }
         return nil
     }
     /// "Set a timer for 10 minutes and open my essay": the timer, and what else was asked.
@@ -89,8 +107,25 @@ final class Timers {
     static func said(_ n: Int, one: Bool = false) -> String {
         let p = [(n / 3600, "hour"), (n % 3600 / 60, "minute"), (n % 60, "second")].filter { $0.0 > 0 }; return p.map { "\($0.0) \($0.1)" + (one || $0.0 == 1 ? "" : "s") }.joined(separator: " ")
     }
+    /// The timers meant by "pasta", "10 minute" or "10 minute pasta". All of them for no words at all.
+    static func pick(_ want: String, _ all: [One], now: Date) -> [One] {
+        func words(_ s: String) -> [String] { Instant.digits(s.lowercased().replacingOccurrences(of: "-", with: " ")).split(separator: " ").map { let w = String($0); return ["mins": "minute", "min": "minute", "minutes": "minute", "hours": "hour", "hr": "hour", "hrs": "hour", "seconds": "second", "sec": "second", "secs": "second"][w] ?? w }.filter { !["the", "my", "a", "an", "timer", "for", "one"].contains($0) } }
+        let secs = length(want).map { said($0, one: true) }, w = words(secs ?? want)
+        if w.isEmpty { return want.isEmpty ? all : [] }; if w.count == 1, ["last", "newest", "latest", "first", "oldest"].contains(w[0]) { return ["first", "oldest"].contains(w[0]) ? Array(all.prefix(1)) : Array(all.suffix(1)) }
+        return all.filter { let n = words($0.name); return secs == nil ? w.allSatisfy(n.contains) : n.starts(with: w) && !(n.count > w.count + 1 && ["minute", "second"].contains(n[w.count + 1])) }
+    }
     func act(_ k: String, now: Date = Date()) -> String {
-        if k == "timer-" { let had = on; all = []; keep(); return had ? "Timer cancelled." : "There's no timer running." }
+        asked = nil
+        if k == "timer-" || k == "timer-all" { let n = all.count; all = []; keep(); return n == 0 ? "There's no timer running." : n == 1 || k == "timer-" ? "Timer cancelled." : n == 2 ? "Both timers cancelled." : "All \(n) timers cancelled." }
+        if k.hasPrefix("timer-:") {
+            let want = String(k.dropFirst(7)), hit = Timers.pick(want, all, now: now)
+            if all.isEmpty { return "There's no timer running." }
+            func list(_ a: [One]) -> String { a.sorted { $0.end < $1.end }.map { "the \($0.name)" }.joined(separator: a.count == 2 ? " or " : ", ") }
+            if hit.isEmpty { return "There's no \(want) timer. You have \(list(all).replacingOccurrences(of: " or ", with: " and "))." }
+            // Two called the same can't be told apart by asking, so the newest goes.
+            guard hit.count == 1 || Set(hit.map(\.name)).count == 1 else { asked = Date(); return "Which one: \(list(hit))?" }
+            all.remove(at: all.lastIndex(of: hit.last!)!); keep(); return all.isEmpty ? "Timer cancelled." : hit.last!.name.prefix(1).uppercased() + hit.last!.name.dropFirst() + " cancelled."
+        }
         if k == "timer?" { return all.isEmpty ? "There's no timer running." : all.sorted { $0.end < $1.end }.map { (all.count > 1 ? $0.name.prefix(1).uppercased() + $0.name.dropFirst() + ": " : "") + Timers.said(max(1, Int($0.end.timeIntervalSince(now).rounded()))) + " left." }.joined(separator: "\n") }
         let p = k.split(separator: ":", omittingEmptySubsequences: false).map(String.init); guard p.count == 3, let n = Int(p[1]) else { return "" }
         let name = Timers.said(n, one: true) + (p[2].isEmpty ? "" : " " + p[2]) + " timer"; all.append(.init(end: now.addingTimeInterval(Double(n)), name: name)); keep(); return name.prefix(1).uppercased() + name.dropFirst() + " started."

@@ -103,6 +103,8 @@ enum Songs {
             "on fresh(old, most)", "tell application \"\(app)\"", "repeat with i from 1 to 60", "try", "if player state is playing and (i > most or my mark() is not old) then return (name of current track) & tab & (artist of current track)", "end try", "delay 0.1", "end repeat", "end tell", "return \"\"", "end fresh"]
         return try Native.tell(now + ["on run argv", "tell application \"\(app)\""] + body + ["end tell", "end run"], words, app: app, stop: stop)
     }
+    /// The app's name, if this is the Mac saying that eve may not control it.
+    static func locked(_ why: String) -> String? { guard let r = why.range(of: "isn't allowed to control ") else { return nil }; return String(why[r.upperBound...].prefix { $0 != "." }) }
     struct Hit { var id: String, name: String, by: String, list: Bool }
     /// How well a name fits what was heard, from 0 to 1. Spelling and small words don't count.
     static func fit(_ want: String, _ name: String) -> Double {

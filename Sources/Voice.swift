@@ -208,7 +208,7 @@ final class Voice {
             let apple = Voice.tidy(t.words)
             guard !apple.isEmpty else {
                 // Apple can miss a single short word. Whisper alone is trusted only with the few it can't have made up from noise.
-                let w = Voice.tidy(await early?.value ?? ""); Voice.command(w) && !Voice.distant(t.top, usual: usual, w) ? heard(w, "") : nothing(); return
+                var g = await early?.value; if g == nil, !ears.there { g = await ears.words(t.sound) }; let w = Voice.tidy(g ?? ""); Voice.command(w) && !Voice.distant(t.top, usual: usual, w) ? heard(w, "") : nothing(); return
             }
             // If the user really has gone quieter, this soon lets them through again.
             if Voice.distant(t.top, usual: usual, apple) { usual *= 0.9; lock.withLock { near.usual = usual }; nothing(); return }
@@ -216,6 +216,13 @@ final class Voice {
             #if TESTING
             log("apple done")
             #endif
+            // One or two words are where the fast guesses go wrong. Unless it is a word eve knows, it is heard again before anything is done.
+            if !ears.there, Voice.command(apple) { heard(apple, ""); return }        // a word it knows, heard as such
+            if !ears.there, apple.split(separator: " ").count < 3 {
+                var w = await early?.value; if w == nil { w = await ears.words(t.sound) }; let x = Voice.tidy(w ?? "")
+                guard session == s || kept.contains(s) else { return }
+                if Voice.trust(x, apple) { Voice.hum(x) ? nothing() : heard(x, apple); return }
+            }
             if instant(apple) { heard(apple, ""); return }
             if let w = t.whisper, early != nil, instant(w), Voice.trust(w, apple) { heard(w, apple); return }
             // Whisper can be slow to wake up. After three seconds, Apple's words are good enough.
@@ -263,7 +270,7 @@ final class Voice {
             k.yield(AnalyzerInput(buffer: b)); current?.add(d)
         }
     }
-    private static func buffer(_ d: Data) -> AVAudioPCMBuffer? {
+    static func buffer(_ d: Data) -> AVAudioPCMBuffer? {
         guard d.count > 1, let f = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true), let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(d.count / 2)) else { return nil }
         b.frameLength = b.frameCapacity; d.withUnsafeBytes { _ = memcpy(b.int16ChannelData![0], $0.baseAddress!, d.count / 2 * 2) }; return b
     }
@@ -298,6 +305,8 @@ final class Voice {
     }
 
     private func microphone(_ s: Int, _ fmt: AVAudioFormat) throws {
+        // With no microphone, macOS still gives a normal-looking format. Listening to it fails in a way Swift can't catch, and the next key press then stops the whole app.
+        guard AVCaptureDevice.default(for: .audio) != nil else { throw Fail("I can't find a microphone. You can type instead.") }
         let e = AVAudioEngine(), node = e.inputNode, f = node.outputFormat(forBus: 0)
         guard f.sampleRate > 0, f.channelCount > 0, let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: f.sampleRate, channels: 1, interleaved: false), let conv = AVAudioConverter(from: mono, to: fmt) else { throw Fail("I can't find a microphone.") }
         conv.primeMethod = .none
@@ -318,7 +327,7 @@ final class Voice {
     /// Fixes names the recogniser is known to get wrong.
     static func tidy(_ s: String) -> String {
         var o = s
-        for (bad, good) in [("(stig|stag|steg) ?man", "stickman"), ("stick man", "stickman"), ("(jervis|jarvis's|jarvus)(?=[ ,.!?]|$)", "Jarvis"), ("^(hey|hi|hello|okay|ok),? travis(?=[ ,.!?]|$)", "$1 Jarvis"), ("they,? jarvis", "Hey Jarvis"), ("^(hey|hi|hello|okay|ok),? (steve|eva|eves|ev|ive|heave|yves|eave|eeve)(?=[ ,.!?]|$)", "$1 Eve"), ("(roadblocks?|row ?blocks?|robloks)", "Roblox"), ("geometry (dish|-?dashed|cash)", "Geometry Dash"), ("geometry ?[-–—]+", "Geometry Dash"), ("mine craft", "Minecraft"), ("(mino|mini|minor ?)(craft|crat|graft)", "Minecraft"), ("ja(vez|vis|rvez)", "Jarvis"), ("(roblex|roblic|roblick?s?|robnett?|roblett)(?= studio)", "Roblox")] {
+        for (bad, good) in [("(stig|stag|steg) ?man", "stickman"), ("stick man", "stickman"), ("(jervis|jarvis's|jarvus)(?=[ ,.!?]|$)", "Jarvis"), ("^(hey|hi|hello|okay|ok),? travis(?=[ ,.!?]|$)", "$1 Jarvis"), ("they,? jarvis", "Hey Jarvis"), ("^(hey|hi|hello|okay|ok),? (steve|eva|eves|ev|ive|heave|yves|eave|eeve)(?=[ ,.!?]|$)", "$1 Eve"), ("(?<!\\b(?:a|any|police|hit|some|more|these|those|traffic|remove|avoid) )(roadblocks?|row ?blocks?|robloks)\\b(?! (?:near|ahead|around|between|today|along|at|on (?:the|my) (?:road|way|route|highway|motorway|street)|on (?:route|highway|sheikh)|in (?:my|this|the) (?:area|city|town|way|road|street))\\b)", "Roblox"), ("geometry (dish|-?dashed|cash)", "Geometry Dash"), ("geometry ?[-–—]+", "Geometry Dash"), ("mine craft", "Minecraft"), ("(mino|mini|minor ?)(craft|crat|graft)", "Minecraft"), ("ja(vez|vis|rvez)", "Jarvis"), ("(roblex|roblic|roblick?s?|robnett?|roblett)(?= studio)", "Roblox")] {
             o = o.replacingOccurrences(of: "\\b" + bad, with: good, options: [.regularExpression, .caseInsensitive])
         }
         return o

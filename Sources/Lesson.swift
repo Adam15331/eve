@@ -203,7 +203,7 @@ final class Eyes {
     }
 
     private static func name(_ a: NSRunningApplication) -> String { a.activationPolicy == .regular ? a.bundleURL?.deletingPathExtension().lastPathComponent ?? a.localizedName ?? "" : "" }
-    private static let codes: [Int: String] = { var o: [Int: String] = [76: "return"]; for (k, v) in Screen.keys where k != "enter" { o[v] = k }; return o }()
+    private static var codes: [Int: String] { var o: [Int: String] = [76: "return"]; for (k, v) in Screen.keys where k != "enter" { o[v] = k }; return o }        // asked each time: the layout can change
     private func saw(_ e: NSEvent) {
         if e.cgEvent?.getIntegerValueField(.eventSourceUserData) == ourMark { return }
         let at = Date(), hidden = IsSecureEventInputEnabled(), f = e.modifierFlags; stirred = at; acted = true

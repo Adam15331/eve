@@ -20,12 +20,12 @@ final class Memory {
     #endif
     private let url: URL, lock = NSLock(); private var file: File
     init(_ u: URL) {
-        url = u; file = (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode(File.self, from: $0) } ?? File(salt: UUID().uuidString, jobs: [])
+        // Without its salt the fingerprints mean nothing, so then it starts again.
+        func rest(_ d: Data) -> File? { let t = String(decoding: d, as: UTF8.self); guard let m = t.firstMatch(of: #/"salt"\s*:\s*"([0-9A-Fa-f-]{36})"/#) else { return nil }; return File(salt: String(m.1), jobs: Saved.each(Job.self, in: d)) }
+        url = u; let (f, mended) = Saved.load(u, whole: { try? JSONDecoder().decode(File.self, from: $0) }, rest: rest)
+        file = f ?? File(salt: UUID().uuidString, jobs: []); if mended, f != nil { save() }
     }
-    private func save() {
-        guard let d = try? JSONEncoder().encode(file) else { return }
-        try? d.write(to: url, options: .atomic); try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-    }
+    private func save() { if let d = try? JSONEncoder().encode(file) { Saved.write(d, url) } }
     func mark(_ s: String) -> String { let salt = lock.withLock { file.salt }; return SHA256.hash(data: Data((salt + s).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() }
     /// One form for a label. Numbers are left out where they only count something.
     func label(_ s: String) -> String { mark("l:" + Match.plain(s)) }
@@ -51,16 +51,20 @@ final class Memory {
         return lock.withLock { file.jobs.first { $0.key == k && ($0.steps.first?.app ?? "") == front } ?? file.jobs.first { $0.key == k && $0.steps.first?.app.isEmpty == true } }
     }
     func keep(_ s: String, _ steps: [Step], end: [String]) {
-        let k = key(s); lock.withLock { file.jobs.removeAll { $0.key == k && $0.steps.first?.app == steps.first?.app }; file.jobs.append(Job(key: k, steps: steps, end: end)); file.jobs = Array(file.jobs.sorted { $0.used < $1.used }.suffix(300)); save() }
+        let k = key(s); lock.withLock { file.jobs.removeAll { $0.key == k && $0.steps.first?.app == steps.first?.app }; let now = Date()
+            // A clock that was wrong once leaves dates in the future. Those would push out everything new.
+            for n in file.jobs.indices where file.jobs[n].used > now { file.jobs[n].used = now.addingTimeInterval(-1) }
+            file.jobs = Array(file.jobs.sorted { $0.used < $1.used }.suffix(299)) + [Job(key: k, steps: steps, end: end)]; save() }
     }
     func worked(_ j: Job) { lock.withLock { if let n = file.jobs.firstIndex(where: { $0.key == j.key && $0.steps == j.steps }) { file.jobs[n].used = Date(); file.jobs[n].misses = 0; save() } } }
     /// A slow page can make it miss once. After a second time in a row it is learned again from the start.
     func missed(_ j: Job) { lock.withLock { if let n = file.jobs.firstIndex(where: { $0.key == j.key && $0.steps == j.steps }) { file.jobs[n].misses += 1; if file.jobs[n].misses > 1 { file.jobs.remove(at: n) }; save() } } }
     func forget(_ j: Job) { lock.withLock { file.jobs.removeAll { $0.key == j.key && $0.steps == j.steps }; save() } }
     #if TESTING
+    func later(_ s: Double) { lock.withLock { for n in file.jobs.indices { file.jobs[n].used += s } } }
     func forgetJobs() { lock.withLock { file = File(salt: UUID().uuidString, jobs: []) } }
     #endif
-    func wipe() { Taught.shared.wipe(); Atlas.shared.wipe(); lock.withLock { file = File(salt: UUID().uuidString, jobs: []); try? FileManager.default.removeItem(at: url) } }
+    func wipe() { Taught.shared.wipe(); Atlas.shared.wipe(); lock.withLock { file = File(salt: UUID().uuidString, jobs: []); Saved.wipe(url) } }
     var count: Int { lock.withLock { file.jobs.count } }
 
     /// Words that leave a choice, point at something, or mean another thing each time.

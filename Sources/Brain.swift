@@ -1,11 +1,41 @@
 import AppKit
 
+/// Writes to an AI's pipe in order, away from the main thread. A stuck AI stops reading, and once its pipe is full a write waits, which used to freeze all of eve.
+/// Every AI that is started gets its own, so nothing meant for one can reach the next.
+final class Pen: @unchecked Sendable {
+    private let h: FileHandle, line = DispatchQueue(label: "pen", qos: .userInitiated), lock = NSLock()
+    private var shut = false, since: Double?
+    /// The pipe says when it is full instead of waiting, so that closing never has to wait for it either.
+    init(_ h: FileHandle) { self.h = h; let f = h.fileDescriptor; _ = fcntl(f, F_SETNOSIGPIPE, 1); _ = fcntl(f, F_SETFL, fcntl(f, F_GETFL) | O_NONBLOCK) }
+    /// Doesn't count while the Mac is asleep.
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+    /// Seconds since the AI last took any of what is waiting for it. 0 when nothing is.
+    var stuck: Double { lock.withLock { since.map { Self.now - $0 } ?? 0 } }
+    func write(_ d: Data) {
+        line.async { [self] in
+            lock.withLock { since = Self.now }; defer { lock.withLock { since = nil } }
+            d.withUnsafeBytes { b in
+                var n = 0
+                while n < b.count, !lock.withLock({ shut }) {
+                    let w = Darwin.write(h.fileDescriptor, b.baseAddress! + n, b.count - n)
+                    if w > 0 { n += w; lock.withLock { since = Self.now }; continue }
+                    if errno == EINTR { continue }
+                    guard errno == EAGAIN else { lock.withLock { shut = true }; return }        // it has ended
+                    var p = pollfd(fd: h.fileDescriptor, events: Int16(POLLOUT), revents: 0); poll(&p, 1, 100)
+                }
+            }
+        }
+    }
+    /// What is still waiting is dropped.
+    func close() { lock.withLock { shut = true }; line.async { [self] in try? h.close() } }
+}
+
 /// Runs Claude hidden in the background, with only Eve's own actions.
 final class Brain {
     enum Event { case busy(Bool), say(String), stream(String), final(String), failed(String), signIn }
     var on: (Event) -> Void = { _ in }
     let tools: Tools
-    private var proc: Process?, input: FileHandle?, buffer = Data()
+    private var proc: Process?, pen: Pen?, buffer = Data()
     private var chain: Task<Void, Never>?
     /// A head start: what the user has probably said, sent before the sentence is confirmed. Its events wait here, and its actions wait in Tools.
     private var guess: String?, kept: [Event] = [], shown = false, dropped = false
@@ -88,6 +118,7 @@ final class Brain {
     private var pending = 0, sign = Date(), watch: Timer?, size = 0
     private var replies: [String: String] = [:], failed: Set<String> = []      // which reply each action came from, and replies with a failed action
     init(_ t: Tools) { tools = t }
+    deinit { pen?.close() }
 
     static var claude: String? { AI.now.program }
     private var heard = false        // it has said anything at all since it was started
@@ -179,7 +210,7 @@ final class Brain {
         }
         p.terminationHandler = { [weak self] _ in let fault = Connect.fault(tail.take()); DispatchQueue.main.async {
             guard let s = self, s.generation == g else { return }
-            s.proc = nil; s.input = nil
+            s.proc = nil; s.pen?.close(); s.pen = nil
             if s.closing { s.release(); return }
             // It never got going: too old for what it was asked, not signed in, or broken.
             if !s.heard, fault == .old { Log.add("ai too old to start"); Connect.refuse(c); if !Connect.passes { s.retried = false } }        // another copy may do
@@ -187,7 +218,7 @@ final class Brain {
             if !s.heard, fault == .signedOut { s.reset(); s.emit(.signIn); return }
             s.lost(s.heard ? "\(AI.now.name) stopped unexpectedly." : Connect.words(fault == .old ? .old : .broken))
         } }
-        try p.run(); proc = p; input = i.fileHandleForWriting; buffer = Data(); size = 0; pending = 0; sign = Date(); fcntl(input!.fileDescriptor, F_SETNOSIGPIPE, 1)
+        try p.run(); proc = p; pen = Pen(i.fileHandleForWriting); buffer = Data(); size = 0; pending = 0; sign = Date()
         if other { let c = Codex { [weak self] in if self?.generation == g { self?.put($0) } }; codex = c; c.begin(); return }
         // Asked after every plan, so that a finished job can end there without another trip.
         request(["subtype": "initialize", "hooks": ["PostToolUse": [["matcher": "mcp__jarvis__steps", "hookCallbackIds": ["after"]]]]])
@@ -195,8 +226,8 @@ final class Brain {
 
     private func write(_ o: [String: Any]) { if let c = codex { c.send(o); if closing, o["type"] as? String == "control_response" { c.stop() } } else { put(o) } }
     private func put(_ o: [String: Any]) {
-        guard let h = input, var d = try? JSONSerialization.data(withJSONObject: o, options: .sortedKeys) else { return }
-        d.append(10); try? h.write(contentsOf: d)
+        guard let pen, var d = try? JSONSerialization.data(withJSONObject: o, options: .sortedKeys) else { return }
+        d.append(10); pen.write(d)
     }
     private func request(_ r: [String: Any]) { count += 1; write(["type": "control_request", "request_id": "j\(count)", "request": r]) }
 
@@ -276,12 +307,18 @@ final class Brain {
         }
     }
 
-    /// If Claude goes quiet for 20 seconds with no action running, it is stuck, so it is started again.
+    /// If Claude goes quiet for 20 seconds with no action running, or takes nothing of what it is sent for as long, it is stuck, so it is started again.
+    static func gone(pending: Int, quiet: Double, stuck: Double) -> Bool { pending == 0 && quiet > patience || stuck > patience }
+    #if TESTING
+    static var patience = 20.0
+    #else
+    static let patience = 20.0
+    #endif
     private func guardIt() {
         watch?.invalidate()
         watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
             guard let s = self, s.busy else { t.invalidate(); return }
-            if s.pending == 0, Date().timeIntervalSince(s.sign) > 20 { s.lost(Why.offline.text) }
+            if Brain.gone(pending: s.pending, quiet: Date().timeIntervalSince(s.sign), stuck: s.pen?.stuck ?? 0) { s.lost(Why.offline.text) }
         }
     }
     /// Claude died or got stuck. The request goes to a new one, once, instead of being lost.
@@ -309,7 +346,7 @@ final class Brain {
     func forget() { queued = nil; reset() }
     func reset() { end(); current = nil; if busy { busy = false } }
     private func dropEarly() { early?.feed.end(broken: true); early = nil; ghost = nil }
-    private func end() { dropEarly(); closing = false; held = false; generation += 1; proc?.terminate(); proc = nil; codex = nil; input = nil; pending = 0; tools.halt(); idle?.invalidate() }
+    private func end() { dropEarly(); closing = false; held = false; generation += 1; proc?.terminate(); proc = nil; codex = nil; pen?.close(); pen = nil; pending = 0; tools.halt(); idle?.invalidate() }
     private func next() {
         guard let q = queued else { return }; queued = nil
         send((did.isEmpty ? "" : "[Already done before the user spoke again, so don't repeat it: \(did.suffix(8).joined(separator: " "))]\n") + q)

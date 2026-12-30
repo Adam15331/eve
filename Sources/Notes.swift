@@ -21,7 +21,13 @@ struct NoteView: View {
     var body: some View {
         Group {
             if let q = m.question {
-                Note { VStack(alignment: .leading, spacing: 12) { words(q); HStack(spacing: 8) { choice("Yes", main: true) { m.decide(true) }; choice("No", main: false) { m.decide(false) } } } }
+                Note { VStack(alignment: .leading, spacing: 12) {
+                    words(q)
+                    HStack(spacing: 8) {
+                        ForEach(["Yes", "No"], id: \.self) { n in CardButton(name: n, main: n == "Yes", question: q, keyed: m.keyed, go: { m.decide(n == "Yes") }, leave: { m.keyed = false; m.changed() }).frame(width: CardKey.wide(n), height: 38).padding(-4) }
+                        Text(m.keyed ? "Tab to choose, Space to press" : "Keyboard: Control + Command + Y").font(.system(size: 12)).opacity(0.65).fixedSize().padding(.leading, 6).accessibilityHidden(true)
+                    }.id(m.questionID)
+                } }
             } else if let c = m.card {
                 if !c.text.isEmpty { Note { VStack(alignment: .leading, spacing: 12) {
                     words(c.text, c.detail)
@@ -51,19 +57,95 @@ struct Point: Shape { func path(in r: CGRect) -> Path { Path { p in p.move(to: .
 /// The note always sits at the top left of the screen.
 /// Takes clicks without ever taking the keyboard away from the user's app.
 final class ClickHost<V: View>: NSHostingView<V> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
-final class QuietPanel: NSPanel { override var canBecomeKey: Bool { false } }
+/// `keyed`: the user asked for the keyboard to be here, with the keys for that.
+final class QuietPanel: NSPanel { var keyed = false { didSet { since = keyed ? CardKey.now() : .infinity } }; private(set) var since = Double.infinity; override var canBecomeKey: Bool { keyed } }
+
+/// Yes or No to a question. Only the Mac's own mouse or keyboard can press Yes: not another program, not eve's own clicks and keys, and nothing that was on its way when the question came up.
+struct CardButton: NSViewRepresentable {
+    let name: String, main: Bool, question: String, keyed: Bool, go: () -> Void, leave: () -> Void
+    func makeNSView(context: Context) -> CardKey { CardKey(self) }
+    func updateNSView(_ v: CardKey, context: Context) { v.b = self; v.needsDisplay = true }
+}
+final class CardKey: NSView {
+    var b: CardButton; private var held = false; let born: Double; static var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
+    static let font = NSFont.systemFont(ofSize: 14, weight: .semibold), pause = 0.6
+    static func wide(_ s: String) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: font]).width) + 40 }
+    static func all(_ w: NSWindow) -> [CardKey] { func find(_ v: NSView) -> [CardKey] { (v as? CardKey).map { [$0] } ?? v.subviews.flatMap(find) }; return w.contentView.map(find) ?? [] }
+    init(_ b: CardButton) { self.b = b; born = CardKey.now(); super.init(frame: .zero) }
+    required init?(coder: NSCoder) { nil }
+    /// No mark of eve's, and no program that sent it.
+    static func real(_ e: NSEvent?) -> Bool {
+        guard let e, [.leftMouseDown, .leftMouseUp, .keyDown].contains(e.type), let c = e.cgEvent else { return false }
+        return OwnMouse.real(mark: c.getIntegerValueField(.eventSourceUserData), sender: c.getIntegerValueField(.eventSourceUnixProcessID))
+    }
+    private var ripe: Bool { CardKey.now() - born > CardKey.pause }
+    override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with e: NSEvent) { down(e) }
+    override func mouseUp(with e: NSEvent) { up(e, inside: bounds.contains(convert(e.locationInWindow, from: nil))) }
+    func down(_ e: NSEvent) { held = CardKey.real(e) && ripe; needsDisplay = true }
+    func up(_ e: NSEvent, inside: Bool) { let was = held; held = false; needsDisplay = true; if was, inside, CardKey.real(e) { b.go() } }
+
+    override var acceptsFirstResponder: Bool { (window as? QuietPanel)?.keyed == true }
+    override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
+    override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
+    override func keyDown(with e: NSEvent) {
+        guard CardKey.real(e), !e.isARepeat, e.modifierFlags.isDisjoint(with: [.command, .control, .option]), let w = window else { return }
+        switch Int(e.keyCode) {
+        case 48, 123, 124, 125, 126: if let o = CardKey.all(w).first(where: { $0 !== self }) { w.makeFirstResponder(o); NSAccessibility.post(element: o, notification: .focusedUIElementChanged) }        // Tab and the arrows
+        case 49, 36, 76: if ripe, let p = w as? QuietPanel, CardKey.now() - p.since > CardKey.pause { b.go() }        // Space and Return, but not one already on its way when the keyboard came here
+        case 53: b.leave()
+        default: break
+        }
+    }
+    /// The keyboard starts on No, so that a stray Return approves nothing.
+    static func start(_ w: NSWindow) { if let n = all(w).first(where: { !$0.b.main }) { w.makeFirstResponder(n) } }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { b.name }
+    override func accessibilityHelp() -> String? { b.question }
+    override func isAccessibilityFocused() -> Bool { window?.firstResponder === self }
+    /// Set while testing.
+    static var assisted: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled || NSWorkspace.shared.isSwitchControlEnabled }
+    /// VoiceOver and Switch Control press this way. So could any other program, so Yes counts only while one of those two is on.
+    override func accessibilityPerformPress() -> Bool { guard !b.main || ripe && CardKey.assisted() else { return false }; b.go(); return true }
+
+    override func draw(_ r: NSRect) {
+        let c = bounds.insetBy(dx: 4, dy: 4); NSColor(white: 1, alpha: b.main ? held ? 0.8 : 1 : held ? 0.35 : 0.2).setFill()
+        NSBezierPath(roundedRect: c, xRadius: c.height / 2, yRadius: c.height / 2).fill()
+        if b.keyed, window?.firstResponder === self { let o = bounds.insetBy(dx: 1.25, dy: 1.25), p = NSBezierPath(roundedRect: o, xRadius: o.height / 2, yRadius: o.height / 2); p.lineWidth = 2.5; NSColor.systemCyan.setStroke(); p.stroke() }
+        let t = NSAttributedString(string: b.name, attributes: [.font: CardKey.font, .foregroundColor: b.main ? NSColor.black : .white]), z = t.size(); t.draw(at: .init(x: c.midX - z.width / 2, y: c.midY - z.height / 2))
+    }
+}
 
 final class NotePanel {
-    let panel: NSPanel; private let host: NSHostingView<NoteView>; private let m: Model; private var shown = ""
+    let panel: QuietPanel; private let host: NSHostingView<NoteView>; private let m: Model; private var shown = ""
     /// Tells the pet what is being said (nil when it's over), and answers whether it is there to say it.
     var pet: (String?) -> Bool = { _ in false }
+    /// Where macOS has a box of its own up, or nil when it isn't asking anything.
+    var boxes: () -> [CGRect]? = { nil }
+    /// A question came up, or is over, so its keys are needed or not.
+    var key: (Bool) -> Void = { _ in }
+    private var told = ""
     init(_ m: Model) {
         self.m = m; host = ClickHost(rootView: NoteView(m: m)); host.sizingOptions = [.intrinsicContentSize]
         panel = QuietPanel(contentRect: .init(x: 0, y: 0, width: 200, height: 90), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.level = .statusBar; panel.hidesOnDeactivate = false; panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]; panel.contentView = host
     }
+    /// The keyboard goes to the question, and to its No first.
+    func keyboard() { guard m.question != nil, panel.isVisible, !m.keyed else { return }; panel.keyed = true; m.keyed = true; panel.makeKeyAndOrderFront(nil); CardKey.start(panel) }
+    /// Leaving the screen for an instant is what really hands the keyboard back.
+    private func release() { guard panel.keyed else { return }; panel.keyed = false; m.keyed = false; panel.makeFirstResponder(nil); let on = panel.isVisible; panel.orderOut(nil); if on, m.question != nil || !shown.isEmpty { panel.orderFrontRegardless() } }
+    static func spoken(_ q: String) -> String { "\(q) Press Control, Command, Y to answer." }
+    /// For whoever can't see it come up. macOS reads it out only if VoiceOver is on.
+    private func announce() {
+        guard told != m.questionID else { return }; told = m.questionID; key(m.question != nil); guard let q = m.question else { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: NotePanel.spoken(q), .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
     func update() {
+        if panel.keyed, !m.keyed { release() }; announce()
         let now = m.question ?? m.card?.text ?? m.note ?? ""
         if now.isEmpty {
             _ = pet(nil); guard !shown.isEmpty else { return }
@@ -74,7 +156,8 @@ final class NotePanel {
         let fresh = shown.isEmpty || !panel.isVisible, new = shown.isEmpty; if now != shown || fresh { let b = pet(now); if b != m.bubble { m.bubble = b } }
         host.layoutSubtreeIfNeeded(); let z = host.fittingSize
         guard let home = (m.home() ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
-        let f = NotePanel.spot(z, home, beside: m.bubble); shown = now
+        let asks = boxes(), f = NotePanel.spot(z, home, beside: m.bubble, clear: asks); shown = now
+        if asks != nil, m.bubble, f != NotePanel.spot(z, home, beside: true) { m.bubble = false }        // no longer next to the pet
         if fresh { panel.alphaValue = 0 }
         if panel.frame != f { panel.setFrame(f, display: true) }
         if fresh, new, m.bubble, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { panel.orderFrontRegardless(); grow(); return }
@@ -92,6 +175,22 @@ final class NotePanel {
     }
     /// Always the same place: the top left of the screen, just below the height of the bar. Longer notes grow down from there. The view has 22 points of clear edge for its shadow.
     static func spot(_ z: CGSize, _ s: CGRect, beside: Bool = false) -> CGRect { CGRect(x: (s.minX + (beside ? PetHost.size - 6 : 4)).rounded(), y: max(s.minY, s.maxY - 58 - z.height).rounded(), width: z.width, height: z.height) }
+    /// The same, but out from under a box that macOS has put up: its boxes are always in front. They come in the middle, somewhat above the centre. `boxes`: those already there.
+    static func spot(_ z: CGSize, _ s: CGRect, beside: Bool, clear boxes: [CGRect]?) -> CGRect {
+        let usual = spot(z, s, beside: beside); guard let boxes else { return usual }
+        let no = boxes.map { $0.insetBy(dx: -12, dy: -12) } + [CGRect(x: s.midX - 160, y: s.minY + s.height * 0.25, width: 320, height: s.height * 0.75)], left = s.minX + 4, right = s.maxX - z.width - 4, top = max(s.minY, s.maxY - 58 - z.height)
+        let ways = [usual, CGRect(x: left, y: max(s.minY, top - (beside ? 130 : 0)), width: z.width, height: z.height), CGRect(x: right, y: top, width: z.width, height: z.height), CGRect(x: left, y: s.minY + 4, width: z.width, height: z.height), CGRect(x: right, y: s.minY + 4, width: z.width, height: z.height)]
+        func under(_ r: CGRect) -> CGFloat { no.reduce(0) { let x = $1.intersection(r.insetBy(dx: 22, dy: 22)); return $0 + (x.isNull ? 0 : x.width * x.height) } }        // 22 points around it are clear
+        return (ways.first { under($0) == 0 } ?? ways.min { under($0) < under($1) }!).integral
+    }
+    /// macOS's own boxes on screen now.
+    static func system() -> [CGRect] {
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        return (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { w in
+            guard ["UserNotificationCenter", "SecurityAgent", "CoreServicesUIAgent", "universalAccessAuthWarn"].contains(w[kCGWindowOwnerName as String] as? String ?? ""), let d = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: d), r.width > 80, r.height > 60 else { return nil }
+            return CGRect(x: r.minX, y: top - r.maxY, width: r.width, height: r.height)
+        }
+    }
     /// The front app's window, or the whole screen if there isn't a good one.
     static func workArea(_ home: NSScreen?) -> CGRect {
         let top = NSScreen.screens.first?.frame.maxY ?? 0

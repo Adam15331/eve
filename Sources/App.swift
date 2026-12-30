@@ -28,6 +28,8 @@ final class Model: ObservableObject {
     var home: () -> NSScreen? = { nil }, changed: () -> Void = {}
     @Published var needSignIn = false
     @Published var signingIn = false
+    /// The keyboard is on the question's Yes and No.
+    @Published var keyed = false
     @Published var question: String? { didSet { questionID = question == nil ? "" : UUID().uuidString } }
     /// New with every question, so an answer from the phone can only be for the one it was shown.
     private(set) var questionID = ""
@@ -169,7 +171,7 @@ final class Model: ObservableObject {
             #endif
             let w = s.lowercased(); Log.add("heard")
             if self.teach.take(s, other, spoken: true) { return }
-            if Model.stops(s) || Model.stops(other) || self.busy && Model.cancels(s) || !self.askedBack && (Model.nearly(s) || !other.isEmpty && Model.nearly(other) && s.split(separator: " ").count == 1) { self.halted(); return }
+            switch Model.halt(s, other, busy: self.busy, going: self.going || self.writing, answering: self.askedBack) { case .clear: self.halted(); return; case .soft: self.halted(clear: false); return; case .no: break }
             if Model.leaves(s) { Log.add("asked to go"); self.stop(); self.off(); return }
             if Model.clears(s) { self.submit(s, spoken: true); return }
             if self.question != nil {        // approvals are clicked, never spoken, but "no" is always safe
@@ -353,11 +355,23 @@ final class Model: ObservableObject {
     var off: () -> Void = {}, pickKeys: () -> Void = {}
     private var saidStop = Date.distantPast
     /// "Stop", out loud. It always shows that it was heard, and saying it again with nothing left to stop turns eve off.
-    func halted() {
-        let going = busy || question != nil || tools.back != nil || Date().timeIntervalSince(stoppedAt) < 4 && !last.isEmpty, again = Date().timeIntervalSince(saidStop) < 15
-        saidStop = Date(); Log.add("stop heard")
+    /// `clear`: the word itself was heard. Only that can turn eve off, never a word that merely sounds like it.
+    func halted(clear: Bool = true) {
+        let going = busy || question != nil || tools.back != nil || Date().timeIntervalSince(stoppedAt) < 4 && !last.isEmpty, again = clear && Date().timeIntervalSince(saidStop) < 15
+        if clear { saidStop = Date() }; Log.add("stop heard")
         if going { stop(); say("Stopped"); return }
         stop(); if again { off() } else { say("Stopped") }
+    }
+    /// There is something to stop, or there was a moment ago: "stop" works as soon as it is half heard, and the rest of the word comes after.
+    private var going: Bool { busy || question != nil || tools.back != nil || Date().timeIntervalSince(cutAt) < 4 }
+    /// When something was last really stopped.
+    private var cutAt = Date.distantPast
+    enum Halt { case no, soft, clear }
+    /// Whether what was heard means stop. `other` is how else it could be written down. Words that only sound like "stop" count while something is going on, and never otherwise: "top" may be what somebody wants to see.
+    static func halt(_ s: String, _ other: String, busy: Bool, going: Bool, answering: Bool) -> Halt {
+        if stops(s) || stops(other) { return stops(s) && s.range(of: #"\bstop\b"#, options: [.regularExpression, .caseInsensitive]) != nil ? .clear : .soft }
+        if busy && cancels(s) { return .soft }
+        return going && !answering && (nearly(s) || nearly(other) && s.split(separator: " ").count == 1) ? .soft : .no
     }
     static func stops(_ s: String) -> Bool {
         var w = s.lowercased().filter { $0.isLetter || $0.isWhitespace }.split(whereSeparator: \.isWhitespace); guard w.count < 9 else { return false }
@@ -369,8 +383,8 @@ final class Model: ObservableObject {
         while w.count > 1, ["please", "now", "eve", "jarvis", "thanks"].contains(w.last!) { w.removeLast() }
         return ["stop", "cancel", "stop it", "stop that", "never mind", "nevermind", "forget it", "stop everything", "stop talking", "stop doing that", "stop doing this", "stop what youre doing"].contains(w.joined(separator: " "))
     }
-    /// Said alone, "stop" is so short that it can be written down as another word. None of these asks for anything by itself.
-    static func nearly(_ s: String) -> Bool { let w = core(s); return w.count == 1 && ["top", "tops", "stopped", "stops", "stopping", "stock", "stuff", "step", "shop", "talk", "job", "stomp", "stab", "stob", "stopp", "strop", "dope", "stalk", "stoop"].contains(String(w[0])) }
+    /// Said alone, "stop" is so short that it can be written down as another word. Only those that sound like it: see `halt` for when they count.
+    static func nearly(_ s: String) -> Bool { let w = core(s); return w.count == 1 && ["top", "tops", "stopped", "stops", "stopping", "stock", "stomp", "stob", "stopp", "strop", "stoop"].contains(String(w[0])) }
     /// Asking eve herself to go, not something on the screen.
     static func leaves(_ s: String) -> Bool {
         s.lowercased().filter { $0.isLetter || $0 == " " }.range(of: #"^ *(?:(?:ok|okay|hey|please|eve|can you|you can|just) )*(?:stop listening(?: to me)?|go away|turn (?:yourself|eve) off|turn off eve|turn yourself off|eve turn off|(?:good)?bye eve)(?: (?:please|now|eve|thanks))* *$"#, options: .regularExpression) != nil
@@ -395,7 +409,7 @@ final class Model: ObservableObject {
         var w = s.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }.split(separator: " ").map { String($0) }
         while w.count > 1, let f = w.first, ["hey", "hi", "hello", "ok", "okay", "jarvis", "eve", "can", "could", "would", "will", "you", "please", "just", "um", "uh", "so"].contains(f) { w.removeFirst() }
         for p in [["i", "want", "you", "to"], ["i", "need", "you", "to"], ["i", "want", "to"], ["go", "ahead", "and"], ["lets"], ["let", "s"]] where w.count > p.count && w.starts(with: p) { w.removeFirst(p.count); break }
-        while w.count > 1, let l = w.last, ["please", "me", "for", "now", "jarvis", "eve", "quick", "quickly", "thanks"].contains(l) { w.removeLast() }
+        while w.count > 1, let l = w.last, ["please", "me", "for", "now", "jarvis", "eve", "quick", "quickly", "thanks"].contains(l), !Direct.belongs(w.joined(separator: " ")) { w.removeLast() }
         return w
     }
     /// Apps whose names are also parts of websites, games and other apps.
@@ -598,9 +612,22 @@ final class Model: ObservableObject {
             if tool == "snap" || tool == "music", !bad { self.tell(why) }
             guard bad, !why.contains("said no"), !why.contains("pressed Stop") else { return }; self.brain.news = self.brain.news.replacingOccurrences(of: line, with: "")
             if tool != "open_app", tool != "open_url", !["new_document", "volume", "glow", "snap", "quit_app", "open_place", "appearance", "music"].contains(tool), !Screen.trusted { return }        // the permission note is up, and repeats this once it is on
+            // The Mac was told not to let eve near the music app. An AI can't change that, so the user hears what is wrong.
+            if tool == "music", let app = Songs.locked(why) { self.tell("I'm not allowed to use \(app) yet. Turn it on for eve in System Settings.", stay: true, button: .init(name: "Open Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!) }); return }
+            if tool == "music", AI.now.program == nil { self.tell(why.components(separatedBy: ". ").first.map { $0.hasSuffix(".") ? $0 : $0 + "." } ?? why, stay: true); return }
             self.brain.send(tool == "music" ? words + "\n[eve tried this directly first: \(why)]" : words)
         }
     }
+    /// Where what was learned is kept.
+    static var learned: [URL] {
+        #if TESTING
+        return [URL(fileURLWithPath: ProcessInfo.processInfo.environment["JARVIS_MEMORY"] ?? NSTemporaryDirectory() + "eve-memory-\(getpid()).json"), URL(fileURLWithPath: NSTemporaryDirectory() + "eve-taught-\(getpid()).json")]
+        #else
+        return [Brain.home.appendingPathComponent("memory.json"), Brain.home.appendingPathComponent("taught.json")]
+        #endif
+    }
+    /// It is only gone if the files are: one that couldn't be deleted would be read again next time.
+    static func wiped(_ f: [URL]) -> String { var st = stat(); return f.flatMap { [$0, Saved.spare($0), Saved.damaged($0)] }.contains { lstat($0.path, &st) == 0 } ? "I couldn't delete everything I'd learned. Try again." : "Cleared what I'd learned." }
     func warm() { Model.learnApps(); MenuBook.shared.refresh(); Been.shared.refresh(); warmBrain() }
     /// Starts Claude as soon as the user begins to talk or type, so it is ready when they finish.
     private func warmBrain() { if !needSignIn, !locked { brain.warm() } }
@@ -610,7 +637,7 @@ final class Model: ObservableObject {
         setup.stepAside(); if teach.take(t, spoken: spoken) { brain.drop(); text = ""; quiet(); return }
         if Model.stops(t) || busy && Model.cancels(t) { let on = busy || question != nil || tools.back != nil; stop(); text = ""; quiet(); if !on { say("Nothing to stop") }; return }
         if Model.clears(t) { brain.drop(); clearNote(); clearMarks(); text = ""; quiet(); return }
-        if Memory.wipes(t) { brain.drop(); Memory.shared.wipe(); repeated = nil; text = ""; quiet(); tell("Cleared what I'd learned."); return }
+        if Memory.wipes(t) { brain.drop(); Memory.shared.wipe(); repeated = nil; text = ""; quiet(); tell(Model.wiped(Model.learned)); return }
         // Told it was wrong: that job is never repeated that way again.
         if let r = repeated, Date().timeIntervalSince(r.at) < 90, Memory.complains(t) { Memory.shared.forget(r.job); repeated = nil }
         if aside(t) { text = ""; quiet(); return }        // a job in the background goes on
@@ -665,6 +692,7 @@ final class Model: ObservableObject {
     /// Closes a note and gives up on whatever it was waiting for.
     func dismiss() { Model.forget(); watch?.invalidate(); clearNote() }
     func stop() {
+        if busy || question != nil || tools.back != nil { cutAt = Date() }
         teach.halt()
         if let r = repeated, replaying || Date().timeIntervalSince(r.at) < 5 { Memory.shared.forget(r.job); repeated = nil }; if replaying { tools.halt(); endReplay(); Log.add("stop"); step = "Stopping"; say("Stopped") }; learning = nil
         tools.back = nil; leading = false; Model.forget(); last = ""; held = nil; tools.request = ""; settled = ""; half = false; askedBack = false; ticket += 1; stoppedAt = Date(); if watch?.isValid == true { watch?.invalidate(); clearNote() }
@@ -673,7 +701,7 @@ final class Model: ObservableObject {
     }
     /// The question vanishes at once, so it can't sit on top of the button Eve is about to press.
     var leaveNow = false
-    func decide(_ y: Bool) { if question != nil { leaveNow = note == nil }; question = nil; changed(); answer?.resume(returning: y); answer = nil; if y { refocus() }; Pulse.beat() }
+    func decide(_ y: Bool) { if question != nil { leaveNow = note == nil }; question = nil; keyed = false; changed(); answer?.resume(returning: y); answer = nil; if y { refocus() }; Pulse.beat() }
     func fresh() { stop(); brain.forget(); busy = false; clearNote(); text = "" }
 }
 
@@ -731,15 +759,16 @@ final class Panel: NSPanel {
         m.tools.highlight = { p in DispatchQueue.main.async { self.flash(p); self.pet.look(at: p) } }
         m.tools.ownFrames = { DispatchQueue.main.sync { self.inWay.map { self.flip($0.frame) } } }
         // macOS is asking the user something only they can answer: say so, and take it back afterwards.
-        let asks = { (s: String?) in DispatchQueue.main.async { if let s { self.asking = s; self.m.tell(s, stay: true) } else if self.m.note == self.asking, !self.asking.isEmpty { self.asking = ""; self.m.clearNote() } } }
+        let asks = { (s: String?) in DispatchQueue.main.async { if let s { self.asking = s; self.m.tell(s, stay: true) } else { let was = self.asking; self.asking = ""; if self.m.note == was, !was.isEmpty { self.m.clearNote() } else { self.notes.update() } } } }
         m.tools.asks = asks; Native.asks = asks
-        Timers.shared.begin { s in DispatchQueue.main.async { self.m.tell(s, answer: true); for n in 0..<5 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(n) * 1.3) { if self.m.note == s { NSSound(named: "Glass")?.play() } } } } }
+        Timers.shared.begin { s in DispatchQueue.main.async { self.m.tell(s, stay: s.contains(" ago, while "), answer: true); for n in 0..<5 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(n) * 1.3) { if self.m.note == s { NSSound(named: "Glass")?.play() } } } } }
         m.tools.need = { n in DispatchQueue.main.async { self.m.need(n, again: true) } }
         notes = NotePanel(m); notes.pet = { [weak self] in self?.pet?.speak($0) ?? false }; m.home = { [weak self] in self?.panel.screen }
+        notes.boxes = { [weak self] in self?.boxed == true ? NotePanel.system() : nil }; notes.key = { [weak self] on in self?.cardKey(on) }
         m.changed = { [weak self] in DispatchQueue.main.async { self?.notes.update() } }
         // Leaving the screen for an instant is what really hands the keyboard back to the user's app.
         m.refocus = { [weak self] in guard let p = self?.panel, p.isVisible, p.isKeyWindow else { return }; p.makeFirstResponder(nil); p.typing = false; p.orderOut(nil); p.orderFrontRegardless(); if NSApp.isActive { Model.front(self?.lastApp ?? "") } }
-        panel.isField = { [weak self] p in guard let m = self?.m else { return false }; let wide = m.busy && m.typedAsk != nil; return !m.listening && p.x > (wide ? 72 : 112) && p.x < (wide ? 306 : m.busy ? 268 : 294) }
+        panel.isField = { [weak self] p in guard let m = self?.m else { return false }; let wide = m.busy && m.typedAsk != nil; return !m.listening && p.x > (wide ? 72 : 112) && p.x < (wide ? 306 : m.busy ? 268 : 270) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in if self?.wanted == true { MenuBook.shared.refresh() };
             guard let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, a != .current else { return }
             if let s = self, Back.came(a, s.m.tools.back, last: s.lastApp) { return }
@@ -759,7 +788,7 @@ final class Panel: NSPanel {
             guard let s = self else { return }; if on, !s.m.locked { s.sleepy() }; s.m.lock(on); if on { s.m.tools.screen.live.stop() } else { if s.wanted { s.m.tools.screen.live.start() } }
         } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.sleepy(); self?.m.tools.screen.live.stop() }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Pulse.beat(); if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Pulse.beat(); Timers.shared.check(); if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
         Log.add("launch"); menu(); watch(); Awake.shared.begin { [weak self] in self?.wanted == true }
         Updater.shared.begin(m, isOpen: { [weak self] in self?.wanted == true })
@@ -803,9 +832,9 @@ final class Panel: NSPanel {
             Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { t in
                 guard self.m.question != nil, self.notes.panel.isVisible else { return }; t.invalidate()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                    let w = self.notes.panel, at = NSPoint(x: press == "yes" ? 62 : 130, y: 49)
+                    let w = self.notes.panel; guard let b = CardKey.all(w).first(where: { $0.b.name.lowercased() == press }) else { return print("no such button") }
                     print("before: bar key \(self.panel.isKeyWindow) note key \(w.isKeyWindow)")
-                    for k in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { w.sendEvent(NSEvent.mouseEvent(with: k, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!) }
+                    for k in [CGEventType.leftMouseDown, .leftMouseUp] { let c = CGEvent(mouseEventSource: nil, mouseType: k, mouseCursorPosition: .zero, mouseButton: .left)!; c.setIntegerValueField(.eventSourceUnixProcessID, value: 0); let e = NSEvent(cgEvent: c)!; if k == .leftMouseDown { b.down(e) } else { b.up(e, inside: true) } }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { print("after: question \(self.m.question ?? "gone"), note on screen \(w.isVisible), bar key \(self.panel.isKeyWindow) note key \(w.isKeyWindow), front \(Screen.frontApp?.localizedName ?? "-")") }
                 }
             }
@@ -844,7 +873,7 @@ w.sendEvent(e) } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + end) { print("end reply:", self.m.note ?? "", "| question:", self.m.question ?? "-", "| busy:", self.m.busy); fflush(stdout); NSApp.terminate(nil) } }
         #endif
-        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.fit() }
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in guard let s = self else { return }; s.fit(); s.hearEsc(); s.beats += 1; if s.beats % 5 == 0, s.boxed { s.notes.update() } }        // the box may come after the note
     }
     func flip(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - r.maxY, width: r.width, height: r.height) }
     /// Grows downwards as the reply gets longer.
@@ -858,7 +887,9 @@ w.sendEvent(e) } }
     private func sleepy() { m.voice.stop(); if wanted, !m.busy { hide() } }
     /// Every window of eve's that a click could land on: the bar, its note, the phone's code and the teaching bar. The dragon, the pointer and the marks let clicks through.
     private var inWay: [NSWindow] { NSApp.windows.filter { ($0 is Panel || $0 is QuietPanel) && $0.isVisible && !$0.ignoresMouseEvents } }
-    private var aside: [NSWindow] = [], asking = ""
+    private var aside: [NSWindow] = [], asking = "", beats = 0
+    /// macOS has one of its own boxes up, and eve's note says to answer it.
+    private var boxed: Bool { !asking.isEmpty || m.card?.text.hasPrefix("Press Allow") == true }
     func flip() { wanted ? hide() : show() }
     func show() { wanted = true; pet?.show(true); place(); panel.typing = true; panel.makeKeyAndOrderFront(nil); NotificationCenter.default.post(name: .init("JarvisFocus"), object: nil); m.warm(); listen(); m.tools.screen.live.start() }
     var ready = false
@@ -904,13 +935,36 @@ w.sendEvent(e) } }
         MainActor.assumeIsolated { Keys.shared.begin(say: { [weak self] in self?.m.tell($0, stay: $0.hasPrefix("Press")) }) { [weak self] in guard let s = self, !s.m.locked else { return }; s.flip() } }
         m.pickKeys = { [weak self] in guard let s = self else { return }; s.panel.typing = true; s.panel.makeKeyAndOrderFront(nil); MainActor.assumeIsolated { Keys.shared.choose() } }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, c in
-            let d = Unmanaged<AppDelegate>.fromOpaque(c!).takeUnretainedValue(); d.flip(); return noErr
+        // Which keys: 1 and 2 turn eve on and off, and Keys asks for those. 3 is for the question on screen.
+        InstallEventHandler(GetApplicationEventTarget(), { _, e, c in
+            let d = Unmanaged<AppDelegate>.fromOpaque(c!).takeUnretainedValue(); var k = EventHotKeyID()
+            GetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &k)
+            if k.id == 3 { d.notes.keyboard() } else { d.flip() }; return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
-        RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x4A525653, id: 1), GetApplicationEventTarget(), 0, &hotKey)
     }
-    func esc(_ e: NSEvent) { if m.teach.watching { return }        // part of the job being shown
-        guard e.keyCode == UInt16(kVK_Escape), !e.isARepeat else { return }; if Date().timeIntervalSince(lastEsc) < 1 { m.stop() }; lastEsc = Date() }
+    /// Control-Command-Y puts the keyboard on the question. It is eve's only while there is one, and by itself it answers nothing.
+    private func cardKey(_ on: Bool) {
+        if !on { if let k = hotKey { UnregisterEventHotKey(k); hotKey = nil }; return }
+        guard hotKey == nil, let y = Screen.stroke("y", ["cmd"]) else { return }
+        RegisterEventHotKey(UInt32(y.code), UInt32(controlKey | cmdKey), EventHotKeyID(signature: 0x4A525653, id: 3), GetApplicationEventTarget(), 0, &hotKey)
+    }
+    func esc(_ e: NSEvent) { if e.keyCode == UInt16(kVK_Escape), !e.isARepeat { esc() } }
+    /// Twice within a second stops everything, "watch me" too. One Esc stays part of the job being shown.
+    private func esc() {
+        guard Date().timeIntervalSince(lastEsc) < 1 else { lastEsc = Date(); return }
+        lastEsc = .distantPast; let watching = m.teach.watching; m.stop(); if watching { m.tell("I stopped watching. Nothing was saved.") }
+    }
+    private var escClock: DispatchSourceTimer?, escDown = true
+    static func looksForEsc(working: Bool, trusted: Bool) -> Bool { working && !trusted }
+    /// Until eve is allowed to click and type, macOS doesn't tell it about keys pressed in other apps. So while there is something to stop, it looks whether that one key is down, which needs no permission. The key still goes to the user's app.
+    private func hearEsc() {
+        let working = m.busy || m.question != nil || m.tools.back != nil || m.teach.watching, on = working && AppDelegate.looksForEsc(working: working, trusted: Screen.trusted)
+        if !on { escClock?.cancel(); escClock = nil; return }; guard escClock == nil else { return }
+        escDown = true; let c = DispatchSource.makeTimerSource(queue: .main); c.schedule(deadline: .now(), repeating: 0.03, leeway: .milliseconds(10))
+        c.setEventHandler { [weak self] in guard let s = self else { return }; s.escLook(CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_Escape)), mine: NSApp.windows.contains(where: \.isKeyWindow)) }; c.resume(); escClock = c
+    }
+    /// One look. `mine`: the keyboard is on eve's own window, which hears its keys itself.
+    func escLook(_ down: Bool, mine: Bool) { if down, !escDown, !mine { esc() }; escDown = down }
     func menu() {
         let main = NSMenu(), i = NSMenuItem(), e = NSMenu(title: "Edit")
         for (t, s, k) in [("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"), ("Undo", "undo:", "z")] { e.addItem(withTitle: t, action: Selector((s)), keyEquivalent: k) }

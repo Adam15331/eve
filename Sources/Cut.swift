@@ -47,13 +47,43 @@ struct Cut: Codable, Equatable {
         func m(_ x: Double) -> Double { var o = 0.0, n = 0.0; for (p, q) in zip(was, pieces) { if x <= o + p.length { return n + (x - o) * q.length / p.length }; o += p.length; n += q.length }; return n }
         titles = titles.map { Title(text: $0.text, from: m($0.from), to: m($0.to)) }
     }
+    /// Puts the pieces in a new order. `of` says which clip each piece belongs to, and words on screen go along with the clip they were on.
+    mutating func order(_ o: [Int], of clip: [Int]) {
+        var starts: [Double] = [], at = 0.0; for p in pieces { starts.append(at); at += p.length }
+        var new = starts; at = 0; for i in o { new[i] = at; at += pieces[i].length }
+        var out: [Title] = []
+        for t in titles {
+            // The part of it over each piece, side by side in the new order. Parts that still touch are one again.
+            var runs: [(from: Double, to: Double, over: [Int: Double])] = []
+            for i in o {
+                let a = max(t.from, starts[i]), b = min(t.to, starts[i] + pieces[i].length); guard b - a > 0.001 else { continue }; let x = new[i] + a - starts[i]
+                if let r = runs.last, abs(r.to - x) < 0.01 { runs[runs.count - 1].to = x + b - a; runs[runs.count - 1].over[clip[i], default: 0] += b - a } else { runs.append((x, x + b - a, [clip[i]: b - a])) }
+            }
+            // One over several whole clips stays on each of them. One that only ran a little into the next clip stays on its own.
+            func whole(_ c: Int) -> Double { pieces.indices.reduce(0) { $0 + (clip[$1] == c ? pieces[$1].length : 0) } }
+            let most = runs.map { $0.to - $0.from }.max() ?? 0, keep = runs.filter { r in r.to - r.from > most - 0.001 || r.over.contains { $0.value > whole($0.key) - 0.05 } }
+            out += keep.map { Title(text: t.text, from: $0.from, to: $0.to) }
+        }
+        titles = out; pieces = o.map { pieces[$0] }
+    }
 
     // MARK: Listening
 
+    /// The sound tracks of a file that are heard together: some screen recorders put the microphone in a second one. The same sound again, in another language or format, is left out.
+    static func voices(_ s: AVURLAsset) async throws -> [AVAssetTrack] {
+        let all = try await s.loadTracks(withMediaType: .audio); guard all.count > 1 else { return all }
+        var on: [CMPersistentTrackID: Bool] = [:], kind: [CMPersistentTrackID: String] = [:]
+        for t in all { let (e, l, f) = try await t.load(.isEnabled, .languageCode, .formatDescriptions); on[t.trackID] = e; kind[t.trackID] = "\(l ?? "und") \(f.first.map { CMFormatDescriptionGetMediaSubType($0) } ?? 0)" }
+        // A file can say "play only one of these". ffmpeg says so of every second track, so that alone means nothing.
+        let sets = try await s.load(.trackGroups).map { g in all.filter { t in g.trackIDs.contains { $0.int32Value == t.trackID } } }
+        return all.filter { t in guard let g = sets.first(where: { $0.contains { $0.trackID == t.trackID } }), let main = g.first(where: { on[$0.trackID] == true }) ?? g.first else { return true }; return main.trackID == t.trackID || kind[main.trackID] == kind[t.trackID] }
+    }
+
     /// How loud each fiftieth of a second is, in dB.
     static func levels(_ file: String) async throws -> [Float] {
-        let a = AVURLAsset(url: URL(fileURLWithPath: file)); guard let t = try await a.loadTracks(withMediaType: .audio).first else { return [] }
-        let r = try AVAssetReader(asset: a), o = AVAssetReaderTrackOutput(track: t, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+        let a = AVURLAsset(url: URL(fileURLWithPath: file)); let ts = try await voices(a); guard !ts.isEmpty else { return [] }
+        let form: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false]
+        let r = try AVAssetReader(asset: a), o = ts.count == 1 ? AVAssetReaderTrackOutput(track: ts[0], outputSettings: form) : AVAssetReaderAudioMixOutput(audioTracks: ts, audioSettings: form)
         r.add(o); guard r.startReading() else { return [] }
         var out: [Float] = [], sum: Float = 0, n = 0
         while let b = o.copyNextSampleBuffer() {
@@ -72,7 +102,10 @@ struct Cut: Codable, Equatable {
     }
     /// The loudness that parts talking from the quiet between. Nil if the sound never really drops, or there is none.
     static func bar(_ l: [Float]) -> Float? {
-        let s = l.sorted(); guard s.count > 25 else { return nil }; let low = s[s.count / 20], high = s[s.count * 9 / 10]
+        let s = l.sorted(); guard s.count > 25 else { return nil }; let low = s[s.count / 20]; var high = s[s.count * 9 / 10]
+        // When nearly all of it is silent, look only at what stands out for three fiftieths or longer: a click is not talking.
+        let floor = max(-55, low + 10), out = (1..<l.count - 1).map { min(l[$0 - 1], l[$0], l[$0 + 1]) }.filter { $0 > floor }.sorted()
+        if out.count >= 5, out.count < l.count / 5 { high = max(high, out[out.count * 9 / 10]) }
         guard high > -55, high - low > 10 else { return nil }; return min(max(low + (high - low) * 0.35, high - 32), high - 8)
     }
     /// Quiet stretches of at least `least` seconds, leaving a breath on each side.
@@ -101,15 +134,14 @@ struct Cut: Codable, Equatable {
         var share = [Double](repeating: 0, count: zones.count), left = want, open = Array(zones.indices)
         while !open.isEmpty { let q = left / Double(open.count), small = open.filter { zones[$0].length <= q }; if small.isEmpty { for i in open { share[i] = q }; break }; for i in small { share[i] = zones[i].length; left -= share[i] }; open.removeAll { small.contains($0) } }
         pieces = zipped(zones, share).map { z, s in
-            guard z.length > s + 0.05 else { return z }
+            guard z.length > s + 0.001 else { return z }
             let l = Cut(pieces: [z]).heard(sound), w = max(1, Int(s / 0.02)), bar = Cut.bar(l) ?? -40; var best = 0, top = -Float.infinity
-            guard l.count > w else { return z }
             var sums: [Float] = [0]; for v in l { sums.append(sums.last! + max(-60, v)) }
-            for i in stride(from: 0, through: l.count - w, by: 5) {
+            for i in stride(from: 0, through: max(-1, l.count - w), by: 5) {
                 // Starting where someone starts to talk beats starting mid-word.
                 let fresh = i > 5 && l[i..<min(i + 5, l.count)].max()! > bar && l[(i - 5)..<i].max()! < bar
                 let v = (sums[i + w] - sums[i]) / Float(w) + (fresh ? 2 : 0) - (i == 0 ? 0.5 : 0); if v > top { top = v; best = i } }
-            var p = z; p.from = z.from + Double(best) * 0.02 * z.speed; p.to = p.from + s * z.speed; return p
+            var p = z; p.from = min(z.from + Double(best) * 0.02 * z.speed, z.to - s * z.speed); p.to = p.from + s * z.speed; return p
         }
         // Words on screen go where their part went. If that part is gone, they keep their place in the order.
         titles = titles.map { t in
@@ -130,7 +162,7 @@ struct Cut: Codable, Equatable {
 
     // MARK: Colour
 
-    /// The average and the spread of red, green and blue over a piece.
+    /// The average and the spread of red, green and blue over a piece, as it looks with its own colour change.
     static func look(_ p: Piece) async throws -> (mean: [Double], spread: [Double]) {
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: p.file))); g.maximumSize = CGSize(width: 96, height: 96); g.requestedTimeToleranceBefore = .init(seconds: 0.5, preferredTimescale: 600); g.requestedTimeToleranceAfter = g.requestedTimeToleranceBefore
         var s = [0.0, 0, 0], q = [0.0, 0, 0], n = 0.0
@@ -139,7 +171,7 @@ struct Cut: Codable, Equatable {
             var b = [UInt8](repeating: 0, count: 64 * 64 * 4)
             guard let c = CGContext(data: &b, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { continue }
             c.draw(i, in: CGRect(x: 0, y: 0, width: 64, height: 64))
-            for j in 0..<4096 { for h in 0..<3 { let v = Double(b[j * 4 + h]) / 255; s[h] += v; q[h] += v * v } }; n += 4096
+            for j in 0..<4096 { for h in 0..<3 { var v = Double(b[j * 4 + h]) / 255; if let c = p.tint, c.count == 6 { v = min(1, max(0, v * c[h] + c[h + 3])) }; s[h] += v; q[h] += v * v } }; n += 4096
         }
         guard n > 0 else { throw Fail("That clip's picture couldn't be read.") }
         let m = s.map { $0 / n }; return (m, (0..<3).map { max(0.02, (q[$0] / n - m[$0] * m[$0]).squareRoot()) })
@@ -194,22 +226,67 @@ struct Cut: Codable, Equatable {
 
     static let shapes: [String: CGSize] = ["9:16": .init(width: 1080, height: 1920), "16:9": .init(width: 1920, height: 1080), "1:1": .init(width: 1080, height: 1080), "4:5": .init(width: 1080, height: 1350)]
 
+    /// The sound of a stretch of a file, faster or slower at the same pitch, as a file of its own. Apple's exporter can do this too, but now and then it stops for good: a 2 s clip made 3 times as fast did it nearly every time.
+    private static func paced(_ s: AVURLAsset, _ ts: [AVAssetTrack], _ r: CMTimeRange, speed: Double, volume: Double, long: Double, to u: URL, stopped: () -> Bool) throws {
+        let rd = try AVAssetReader(asset: s), o = AVAssetReaderAudioMixOutput(audioTracks: ts, audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false]); rd.timeRange = r; rd.add(o)
+        guard rd.startReading() else { throw Fail("The sound couldn't be read.") }; defer { rd.cancelReading() }
+        let form = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!, eng = AVAudioEngine(), pace = AVAudioUnitTimePitch(); pace.rate = Float(speed); var x: [Float] = [], i = 0, seen = 0, over = false
+        let src = AVAudioSourceNode(format: form) { _, _, n, list in
+            let b = UnsafeMutableAudioBufferListPointer(list), left = b[0].mData!.assumingMemoryBound(to: Float.self), right = b[1].mData!.assumingMemoryBound(to: Float.self)
+            for k in 0..<Int(n) {
+                while i >= x.count, !over {
+                    guard let sb = o.copyNextSampleBuffer() else { over = true; break }; guard let d = CMSampleBufferGetDataBuffer(sb) else { continue }
+                    // Sound that starts late stays late.
+                    let gap = max(0, Int(((CMSampleBufferGetPresentationTimeStamp(sb) - r.start).seconds * 48000).rounded()) - seen) * 2, c = CMBlockBufferGetDataLength(d) / 4; x = [Float](repeating: 0, count: gap + c); i = 0; seen += x.count / 2
+                    x.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(d, atOffset: 0, dataLength: c * 4, destination: $0.baseAddress! + gap * 4) }
+                }
+                if i < x.count { left[k] = x[i]; right[k] = x[i + 1]; i += 2 } else { left[k] = 0; right[k] = 0 }
+            }
+            return noErr
+        }
+        eng.attach(src); eng.attach(pace); eng.connect(src, to: pace, format: form); eng.connect(pace, to: eng.mainMixerNode, format: form)
+        try eng.enableManualRenderingMode(.offline, format: form, maximumFrameCount: 4096); try eng.start(); defer { eng.stop() }
+        let f = try AVAudioFile(forWriting: u, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false], commonFormat: .pcmFormatFloat32, interleaved: false), b = AVAudioPCMBuffer(pcmFormat: form, frameCapacity: 4096)!
+        var need = Int((long * 48000).rounded())
+        while need > 0 {
+            if stopped() { throw Fail("Stopped.") }; guard try eng.renderOffline(AVAudioFrameCount(min(4096, need)), to: b) == .success, b.frameLength > 0 else { throw Fail("The speed of the sound couldn't be changed.") }
+            // The loudness goes in here: a volume set in the exporter slides instead of jumping in this kind of file.
+            for c in 0..<2 { let q = b.floatChannelData![c]; for k in 0..<Int(b.frameLength) { q[k] = max(-1, min(1, q[k] * Float(volume))) } }
+            try f.write(from: b); need -= Int(b.frameLength)
+        }
+    }
+
     struct Made { var length: Double, size: CGSize, captions: [Title], sound: Bool }
 
     /// Writes the video, then opens the result to check that it is what was asked for.
     func make(_ out: URL, sound: [String: [Float]], progress: @escaping (Double) -> Void, stopped: @escaping () -> Bool) async throws -> Made {
-        guard length > 0.1 else { throw Fail("Nothing would be left of the video.") }
-        let c = AVMutableComposition(), v = c.addMutableTrack(withMediaType: .video, preferredTrackID: 1)!, a = c.addMutableTrack(withMediaType: .audio, preferredTrackID: 2)!
+        guard length > 0.099 else { throw Fail("Nothing would be left of the video.") }
+        let c = AVMutableComposition(), v = c.addMutableTrack(withMediaType: .video, preferredTrackID: 1)!
         func t(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 60000) }
-        var at = CMTime.zero, shots: [Shot] = [], used: [(piece: Piece, size: CGSize)] = [], size: CGSize?, fps: Float = 24, voice = false, spans: [(from: Double, to: Double, volume: Float)] = []; let mix = AVMutableAudioMixInputParameters(track: a)
+        var at = CMTime.zero, shots: [Shot] = [], used: [(piece: Piece, size: CGSize)] = [], size: CGSize?, fps: Float = 24, voice = false, spans: [(from: Double, to: Double, volume: Float)] = []
+        // A track is only good while its file is held on to.
+        var temps: [URL] = [], kept: [AVURLAsset] = []; defer { withExtendedLifetime(kept) {}; for u in temps { try? FileManager.default.removeItem(at: u) } }
+        // One track for each kind of sound: a track with two kinds in it can slip out of step. A second sound of the same clip has its own too.
+        var lanes: [(kind: String, track: AVMutableCompositionTrack)] = []
+        func lane(_ k: String) -> AVMutableCompositionTrack { if let l = lanes.first(where: { $0.kind == k }) { return l.track }; let n = c.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!; lanes.append((k, n)); return n }
         for p in pieces {
             let s = AVURLAsset(url: URL(fileURLWithPath: p.file)); guard let sv = try await s.loadTracks(withMediaType: .video).first else { throw Fail("\"\((p.file as NSString).lastPathComponent)\" has no picture.") }
             let (n, turn, rate, whole) = try await sv.load(.naturalSize, .preferredTransform, .nominalFrameRate, .timeRange), r = CMTimeRange(start: t(p.from), end: t(p.to)).intersection(whole); guard r.duration.seconds > 0.02 else { continue }
             let b = CGRect(origin: .zero, size: n).applying(turn), own = CGSize(width: abs(b.width), height: abs(b.height)); if size == nil { size = own }
             fps = max(fps, rate > 1 ? min(60, rate) : 30)        // as smooth as the smoothest clip: a still screen recording can say 3
             try v.insertTimeRange(r, of: sv, at: at); let long = t(r.duration.seconds / p.speed)
-            if let sa = try await s.loadTracks(withMediaType: .audio).first { let ar = r.intersection(try await sa.load(.timeRange)); if ar.duration.seconds > 0.02 { try a.insertTimeRange(ar, of: sa, at: at + (ar.start - r.start)); voice = voice || p.volume > 0 } }
-            if p.speed != 1 { v.scaleTimeRange(CMTimeRange(start: at, duration: r.duration), toDuration: long); a.scaleTimeRange(CMTimeRange(start: at, duration: r.duration), toDuration: long) }
+            if p.speed != 1 { v.scaleTimeRange(CMTimeRange(start: at, duration: r.duration), toDuration: long) }
+            var voices = try await Cut.voices(s), part = r, start = at
+            if p.speed != 1, !voices.isEmpty {
+                let u = FileManager.default.temporaryDirectory.appendingPathComponent("eve-pace-\(UUID().uuidString).caf"); temps.append(u)
+                do { try Cut.paced(s, voices, r, speed: p.speed, volume: p.volume, long: long.seconds, to: u, stopped: stopped) } catch { throw error as? Fail ?? Fail("The speed of the sound couldn't be changed.") }
+                let x = AVURLAsset(url: u); kept.append(x); voices = try await x.loadTracks(withMediaType: .audio); part = CMTimeRange(start: .zero, duration: long)
+            }
+            for (i, sa) in voices.enumerated() {
+                let (span, form) = try await sa.load(.timeRange, .formatDescriptions), ar = part.intersection(span); guard ar.duration.seconds > 0.02 else { continue }
+                let kind = p.speed != 1 ? "paced" : "\(i) " + form.map { f in f.audioStreamBasicDescription.map { "\($0.mFormatID) \($0.mSampleRate) \($0.mChannelsPerFrame) \($0.mFormatFlags) \($0.mBitsPerChannel)" } ?? "?" }.joined(separator: ",")
+                start = at + (ar.start - part.start); try lane(kind).insertTimeRange(ar, of: sa, at: start); voice = voice || p.volume > 0
+            }
             let end = at + long; spans.append((at.seconds, end.seconds, Float(p.volume))); shots.append(Shot(end: end.seconds, turn: turn, tint: p.tint, centre: nil)); used.append((p, own)); at = end
         }
         guard let size, !shots.isEmpty else { throw Fail("Nothing would be left of the video.") }; let total = at.seconds
@@ -223,14 +300,14 @@ struct Cut: Codable, Equatable {
         if captions {
             guard voice else { throw Fail("There is no sound in it, so there is nothing to caption.") }
             let f = FileManager.default.temporaryDirectory.appendingPathComponent("eve-words-\(UUID().uuidString).m4a"); defer { try? FileManager.default.removeItem(at: f) }
-            guard let e = AVAssetExportSession(asset: c, presetName: AVAssetExportPresetAppleM4A) else { throw Fail("The sound couldn't be read.") }; e.audioTimePitchAlgorithm = .spectral
+            guard let e = AVAssetExportSession(asset: c, presetName: AVAssetExportPresetAppleM4A) else { throw Fail("The sound couldn't be read.") }
             try await e.export(to: f, as: .m4a); said = try await Cut.listen(f); if stopped() { throw Fail("Stopped.") }
             if said.isEmpty { throw Fail("No words were heard in it, so there is nothing to caption.") }
         }
-        var inputs = [mix]
+        let mixes = lanes.map { AVMutableAudioMixInputParameters(track: $0.track) }; var inputs = mixes
         if let music {
             let s = AVURLAsset(url: URL(fileURLWithPath: music)); guard let sm = try await s.loadTracks(withMediaType: .audio).first else { throw Fail("That music file has no sound.") }
-            let m = c.addMutableTrack(withMediaType: .audio, preferredTrackID: 3)!, r = try await sm.load(.timeRange); guard r.duration.seconds > 0.5 else { throw Fail("That music is too short.") }
+            let m = c.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!, r = try await sm.load(.timeRange); guard r.duration.seconds > 0.5 else { throw Fail("That music is too short.") }
             var x = CMTime.zero; while x < at { let d = min(r.duration, at - x); try m.insertTimeRange(CMTimeRange(start: r.start, duration: d), of: sm, at: x); x = x + d }
             // Under talking it stays in the background.
             let l = heard(sound), talks = voice && Cut.bar(l) != nil, vol = Float(musicVolume ?? (talks ? 0.16 : voice ? 0.35 : 0.8)), q = AVMutableAudioMixInputParameters(track: m), end = min(1.5, total / 4)
@@ -238,16 +315,18 @@ struct Cut: Codable, Equatable {
         }
         // The fade may run over several short pieces, each with its own loudness. Setting a volume in the middle of a ramp stops the whole app.
         let e = fade ? min(0.6, total / 5) : 0
-        for s in spans {
-            let a = max(s.from, total - e); if s.from < total - e - 0.001 || e == 0 { mix.setVolume(s.volume, at: t(s.from)) }
+        // Sound that was paced here has its loudness in it already, and only needs the fade.
+        for (l, mix) in zip(lanes, mixes) { for var s in spans {
+            if l.kind == "paced" { s.volume = 1 }
+            // A volume set at one moment glides to the next one, so a muted part could still be heard. A ramp from and to the same loudness holds it level.
+            let a = max(s.from, total - e), level = min(s.to, e > 0 ? total - e : s.to); if level - s.from > 0.001 { mix.setVolumeRamp(fromStartVolume: s.volume, toEndVolume: s.volume, timeRange: CMTimeRange(start: t(s.from), end: t(level))) }
             if e > 0, s.to - a > 0.001 { func v(_ x: Double) -> Float { s.volume * Float(max(0, min(1, (total - x) / e))) }; mix.setVolumeRamp(fromStartVolume: v(a), toEndVolume: v(s.to), timeRange: CMTimeRange(start: t(a), end: t(s.to))) }
-        }
-        if a.segments.isEmpty { c.removeTrack(a); inputs.removeFirst() }
+        } }
         let sheet = Sheet(range: CMTimeRange(start: .zero, duration: c.duration), shots: shots, box: box, said: said, titles: titles, fade: fade ? min(0.6, total / 5) : 0, total: total)
         let vc = AVMutableVideoComposition(); vc.customVideoCompositorClass = Painter.self; vc.renderSize = box; vc.frameDuration = CMTime(value: 1000, timescale: CMTimeScale((fps * 1000).rounded())); vc.instructions = [sheet]
         vc.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2; vc.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2; vc.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
         guard let e = AVAssetExportSession(asset: c, presetName: AVAssetExportPresetHighestQuality) else { throw Fail("This Mac can't write that video.") }
-        e.videoComposition = vc; e.audioTimePitchAlgorithm = .spectral; if !inputs.isEmpty { let am = AVMutableAudioMix(); am.inputParameters = inputs; e.audioMix = am }
+        e.videoComposition = vc; e.timeRange = CMTimeRange(start: .zero, duration: at); if !inputs.isEmpty { let am = AVMutableAudioMix(); am.inputParameters = inputs; e.audioMix = am }
         let mp4 = out.deletingLastPathComponent().appendingPathComponent(".eve-\(UUID().uuidString.prefix(8)).mp4"); defer { try? FileManager.default.removeItem(at: mp4) }
         let job = Task { try await e.export(to: mp4, as: .mp4) }, watch = Task { for await s in e.states(updateInterval: 0.25) { if case .exporting(let p) = s { progress(p.fractionCompleted) }; if stopped() { job.cancel(); return } } }
         do { try await job.value } catch { watch.cancel(); throw stopped() ? Fail("Stopped.") : Fail("Writing the video failed: \(error.localizedDescription)") }; watch.cancel()

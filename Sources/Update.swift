@@ -21,7 +21,8 @@ enum Update {
     static func page(_ c: String) -> String { "https://raw.githubusercontent.com/Adam15331/eve/\(c)/RELEASE" }
     static func files(_ c: String) -> String { "https://codeload.github.com/Adam15331/eve/tar.gz/\(c)" }
     struct Release: Equatable { let number: Int, files: [String: String] }
-    struct Fail: Error { let why: String, bad: Bool; init(_ w: String, bad: Bool = false) { why = w; self.bad = bad } }
+    /// `bad` is the release that doesn't work on this Mac. It comes from the build itself: by the time that has failed, a newer one may be out, and that one may be the cure.
+    struct Fail: Error { let why: String, number: Int?; var bad: Bool { number != nil }; init(_ w: String, bad: Int? = nil) { why = w; number = bad } }
 
     /// Written by build.sh only when every file is exactly as released. A changed copy is someone's own, and is never replaced.
     static var number: Int { Int(Bundle.main.object(forInfoDictionaryKey: "EveRelease") as? String ?? "") ?? 0 }
@@ -96,10 +97,10 @@ enum Update {
         try take(r, from: pack, to: code)
         let b = await run("/usr/sbin/taskpolicy", ["-c", "utility", "/bin/zsh", "build.sh"], in: code, env: ["EVE_STAGE": "1", "EVE_NUMBER": "\(r.number)"].merging(env) { $1 }, limit: 2400)
         let new = code.appendingPathComponent("build/eve.app")
-        guard b.ok else { throw Fail("build: " + String(b.said.suffix(200)), bad: true) }
-        guard same(new, as: app) else { throw Fail("identity", bad: true) }
+        guard b.ok else { throw Fail("build: " + String(b.said.suffix(200)), bad: r.number) }
+        guard same(new, as: app) else { throw Fail("identity", bad: r.number) }
         let hi = await run(new.appendingPathComponent("Contents/MacOS/Eve").path, ["--hello"], in: room, limit: 20)
-        guard hi.ok, hi.said.contains("eve \(r.number)\n") else { throw Fail("doesn't start", bad: true) }
+        guard hi.ok, hi.said.contains("eve \(r.number)\n") else { throw Fail("doesn't start", bad: r.number) }
         return new
     }
 
@@ -107,16 +108,24 @@ enum Update {
 
     /// The two apps trade insides in one step, so there is never half an eve, even if the power goes.
     static func swap(_ new: URL, _ app: URL) -> Bool { renamex_np(new.appendingPathComponent("Contents").path, app.appendingPathComponent("Contents").path, UInt32(RENAME_SWAP)) == 0 }
-    /// Waits for this eve to close, opens the new one, and puts the old one back if the new one doesn't stay open.
+    /// Left behind by an eve that was closed the normal way, with its number in it. Someone closing eve is not a crash, and without this the two look the same from outside.
+    static func mark(_ room: URL) -> URL { room.appendingPathComponent("closed") }
+    /// Called once eve has started properly. Until then nothing counts as a normal close, so a new eve that ends during its start is still taken back.
+    static func started(number: Int, room: URL = room, center: NotificationCenter = .default) {
+        try? FileManager.default.removeItem(at: mark(room))
+        center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in try? Data("\(number)".utf8).write(to: mark(room)) }        // no folder, no update: then there is nobody to tell
+    }
+    /// Waits for this eve to close, opens the new one, and puts the old one back if the new one doesn't stay open, unless it was closed by hand.
     static let after = """
     n=0; while kill -0 "$1" 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done
     up() { ps -xwwo comm= | grep -qxF "$2/Contents/MacOS/Eve"; }
-    "$4" "$2" --args $5; sleep 12; up "$@" && exit 0
+    rm -f "$7"; "$4" "$2" --args $5; sleep 12; up "$@" && exit 0
+    [ "$(cat "$7" 2>/dev/null)" = "$6" ] && exit 0
     mv "$2/Contents" "$3/Contents.bad" && mv "$3/Contents" "$2/Contents"; defaults write local.eve.app updateBad -int "$6"; "$4" "$2" --args --quiet
     """
-    static func handOver(_ new: URL, _ app: URL, number: Int, quiet: Bool, opener: String = "/usr/bin/open", pid: Int32 = getpid()) -> Bool {
+    static func handOver(_ new: URL, _ app: URL, number: Int, quiet: Bool, opener: String = "/usr/bin/open", pid: Int32 = getpid(), room: URL = room) -> Bool {
         guard same(new, as: app), swap(new, app) else { return false }
-        let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", after, "eve", "\(pid)", app.path, new.path, opener, quiet ? "--quiet" : "--updated", "\(number)"]
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", after, "eve", "\(pid)", app.path, new.path, opener, quiet ? "--quiet" : "--updated", "\(number)", mark(room).path]
         guard (try? p.run()) != nil else { _ = swap(new, app); return false }
         return true
     }
@@ -129,6 +138,7 @@ enum Update {
     private weak var m: Model?; private var open: () -> Bool = { true }
     func begin(_ m: Model, isOpen: @escaping () -> Bool) {
         guard Update.able else { return }
+        Update.started(number: Update.number)
         self.m = m; open = isOpen; clock = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in Task { @MainActor in Updater.shared.beat() } }; clock?.tolerance = 3
     }
     /// Seconds since the keyboard, mouse or trackpad was last touched.
@@ -137,12 +147,15 @@ enum Update {
     static func due(next: Date, now: Date, busy: Bool, saving: Bool, game: Bool) -> Bool { now >= next && !busy && !saving && !game }
     /// Out of sight it changes over at once. With the bar open it waits for a short pause, so nobody is cut off while typing or talking.
     static func calm(open: Bool, busy: Bool, still: Double, quiet: Double) -> Bool { !busy && (!open || still > 20 && quiet > 20) }
+    /// A built one waits for a game to end as well: closing and reopening would pull the player out of it. One asked for by hand only waits for a job.
+    static func may(byHand: Bool, on: Bool, open: Bool, busy: Bool, game: Bool, still: Double, quiet: Double) -> Bool { byHand ? !busy : on && !game && calm(open: open, busy: busy, still: still, quiet: quiet) }
+    private var game: Bool { Keys.plays(NSWorkspace.shared.frontmostApplication) }
     private var busy: Bool { guard let m else { return true }; return m.busy || Timers.shared.on || m.question != nil || m.tools.back != nil || m.teach.watching || m.login != nil }
     private func beat() {
         if let m, m.hearing || !m.text.isEmpty { heard = Date() }
         if ready != nil { change(); return }
         let p = ProcessInfo.processInfo
-        if Update.on, !working, Self.due(next: next, now: Date(), busy: busy, saving: p.isLowPowerModeEnabled || p.thermalState.rawValue > 1, game: Keys.plays(NSWorkspace.shared.frontmostApplication)) { look(byHand: false) }
+        if Update.on, !working, Self.due(next: next, now: Date(), busy: busy, saving: p.isLowPowerModeEnabled || p.thermalState.rawValue > 1, game: game) { look(byHand: false) }
     }
     func look(byHand: Bool) {
         if byHand { self.byHand = true; if ready != nil { change(); return } }
@@ -158,14 +171,14 @@ enum Update {
                 if self.byHand { m?.tell("Getting the new eve. It takes a few minutes, then I'll close and reopen by myself.") }
                 Log.add("update found"); ready = (try await Update.build(r, files: Update.files(c), app: Bundle.main.bundleURL), r.number); Log.add("update ready"); change()
             } catch {
-                next = Date().addingTimeInterval(600); if !((error as? Update.Fail)?.why == "no answer") { Log.add("update failed") }; let bad = (error as? Update.Fail)?.bad == true, n = (try? await Update.newest())?.number
-                if bad, let n { UserDefaults.standard.set(n, forKey: "updateBad") }
+                next = Date().addingTimeInterval(600); if !((error as? Update.Fail)?.why == "no answer") { Log.add("update failed") }; let n = (error as? Update.Fail)?.number, bad = n != nil
+                if let n { UserDefaults.standard.set(n, forKey: "updateBad") }
                 if self.byHand { m?.tell(bad ? "The new eve didn't build on this Mac, so I kept this one." : "I couldn't get the new eve. Check your internet and try again.") }; self.byHand = false
             }
         }
     }
     private func change() {
-        guard let (new, n) = ready, byHand ? !busy : Update.on && Self.calm(open: open(), busy: busy, still: still, quiet: Date().timeIntervalSince(heard)) else { return }
+        guard let (new, n) = ready, Self.may(byHand: byHand, on: Update.on, open: open(), busy: busy, game: game, still: still, quiet: Date().timeIntervalSince(heard)) else { return }
         // It comes back the way it was: with its bar open, or out of sight.
         let hand = byHand; ready = nil; byHand = false
         if Update.handOver(new, Bundle.main.bundleURL, number: n, quiet: !hand && !open()) { Log.add("update installed"); NSApp.terminate(nil) } else { Log.add("update failed"); UserDefaults.standard.set(n, forKey: "updateBad") }

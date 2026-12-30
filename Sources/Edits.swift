@@ -3,7 +3,17 @@ import AVFoundation
 
 /// The videos Eve has edited, so that "now add captions" and "undo that" carry on from the last cut.
 struct Reel: Codable {
-    struct Project: Codable { var past: [Cut], files: [String], at: Date }
+    struct Project: Codable {
+        var past: [Cut], files: [String], at: Date
+        /// How each video it made was cut, and how it was before that.
+        struct Step: Codable { var cut: Cut, was: Cut? }
+        var made: [String: Step]?
+        /// The steps up to one of the videos it made, so that naming an earlier one changes that one. Nil if that wasn't written down.
+        func past(of f: String) -> [Cut]? {
+            guard let s = made?[f] else { return made == nil && files.last == f ? past : nil }; if let i = past.lastIndex(of: s.cut) { return Array(past[...i]) }
+            var o = [s.cut], was = s.was; while let w = was, !o.contains(w) { o.insert(w, at: 0); was = made?.values.first { $0.cut == w && $0.was != nil }?.was }; return o
+        }
+    }
     var all: [Project] = []
     static var url: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Jarvis/videos.json") }
     #if TESTING
@@ -80,6 +90,9 @@ enum Edits {
 
     /// Makes one change. Returns what it did, in a few words.
     static func apply(_ e: [String: Any], to c: inout Cut, sound: (Cut) async throws -> [String: [Float]]) async throws -> String {
+        var n = c; let did = try await change(e, &n, sound); guard n.length > 0.0999 || n.length >= c.length else { throw Fail("That would leave less than 0.1 seconds of video.") }; c = n; return did
+    }
+    private static func change(_ e: [String: Any], _ c: inout Cut, _ sound: (Cut) async throws -> [String: [Float]]) async throws -> String {
         let op = (e["op"] as? String ?? "").lowercased(), long = c.length, a = secs(e["from"]) ?? back(e["from"], long), b = secs(e["to"]) ?? back(e["to"], long)
         // A time that can't be read must never quietly mean "from the start" or "to the end".
         func span() throws -> (Double, Double) { for (k, t) in [("from", a), ("to", b)] where t == nil { if let v = e[k], !(v is NSNull) { throw Fail("'\(k)' is \"\(Safety.short("\(v)", 20))\", which isn't a time. Use seconds or m:ss, or leave it out for the very start or end.") } }; let x = a ?? 0, y = min(b ?? long, long); guard y > x else { throw Fail("From \(Cut.clock(x)) to \(Cut.clock(b ?? long)) isn't in the video, which is \(Cut.clock(long)) long.") }; return (x, y) }
@@ -114,7 +127,7 @@ enum Edits {
         case "join": let p = try file(films, "a video"), d = try await length(p); c.pieces.append(.init(file: p, from: 0, to: d)); return "joined \((p as NSString).lastPathComponent)"
         case "order":
             guard let o = (e["order"] as? [Any])?.compactMap({ ($0 as? NSNumber)?.intValue }), o.sorted() == Array(1...many) else { throw Fail("order needs every clip number from 1 to \(many) once.") }
-            c.pieces = whole ? o.flatMap { n in c.pieces.filter { $0.file == names[n - 1] } } : o.map { c.pieces[$0 - 1] }; return "changed the order"
+            let of = c.pieces.indices.map { i in whole ? names.firstIndex(of: c.pieces[i].file)! : i }; c.order(o.flatMap { n in of.indices.filter { of[$0] == n - 1 } }, of: of); return "changed the order"
         default: throw Fail("No such edit as \"\(op)\". Use cut, keep, quiet, shorten, captions, music, shape, match, speed, volume, title, fade, join, order or undo.")
         }
     }
@@ -142,8 +155,8 @@ enum Edits {
 }
 
 extension Tools {
-    /// Which clips this is about: the ones named, the ones picked, the one open, or the last one edited.
-    private func clips(_ a: [String: Any], _ r: Reel) throws -> [String] {
+    /// Which clips this is about: the ones named, the ones picked, the one open, or the last one edited. `on` is true for that last one: it goes on from where it is now.
+    private func clips(_ a: [String: Any], _ r: Reel) throws -> (files: [String], on: Bool) {
         var given = (a["files"] as? [String]) ?? (a["files"] as? String).map { [$0] } ?? []; if given.isEmpty, let p = a["path"] as? String, !p.isEmpty { given = [p] }
         var o: [String] = []
         for g in given {
@@ -157,29 +170,34 @@ extension Tools {
             }
             else { guard Edits.film(u.path) else { throw Fail("\"\(u.lastPathComponent)\" isn't a video this can edit. mp4, mov and m4v work.") }; o.append(u.path) }
         }
-        if !given.isEmpty { guard !o.isEmpty else { throw Fail("There are no videos in that folder.") }; guard o.count <= 60 else { throw Fail("That is \(o.count) videos. Pick up to 60.") }; return o }
-        let p = Edits.picked(); if !p.isEmpty { return try p.map { try Native.place($0).path } }
-        if let f = Edits.open() { return [try Native.place(f).path] }
-        if let l = r.all.last, let f = l.files.last, Date().timeIntervalSince(l.at) < 86_400 { return [f] }
+        if !given.isEmpty { guard !o.isEmpty else { throw Fail("There are no videos in that folder.") }; guard o.count <= 60 else { throw Fail("That is \(o.count) videos. Pick up to 60.") }; return (o, false) }
+        let p = Edits.picked(); if !p.isEmpty { return (try p.map { try Native.place($0).path }, false) }
+        if let f = Edits.open() { return ([try Native.place(f).path], false) }
+        if let l = r.all.last, let f = l.files.last, Date().timeIntervalSince(l.at) < 86_400 { return ([f], true) }
         throw Fail("Which video? Find it with find_files and give its path in 'files'.")
     }
     func video(_ a: [String: Any]) async throws -> String {
-        var r = Reel.load(); let files = try clips(a, r), edits = a["edits"] as? [[String: Any]] ?? []
+        var r = Reel.load(); let (files, on) = try clips(a, r), edits = a["edits"] as? [[String: Any]] ?? []
         guard !edits.isEmpty || files.count > 1 else { throw Fail("Give the edits, such as [{\"op\": \"quiet\"}].") }; guard edits.count <= 30 else { throw Fail("Give at most 30 edits.") }
         note("Looking at the video")
-        let known = files.count == 1 ? r.all.lastIndex { $0.files.contains(files[0]) } : nil
+        let known = on ? r.all.count - 1 : files.count == 1 ? r.all.lastIndex { $0.past(of: files[0]) != nil } : nil
         var p: Reel.Project
-        if let known { p = r.all.remove(at: known); if let g = p.past.last?.pieces.first(where: { !FileManager.default.fileExists(atPath: $0.file) }) { throw Fail("The original \"\((g.file as NSString).lastPathComponent)\" has been moved, so this can't be changed further.") } }
+        if let known { p = r.all.remove(at: known); if !on { p.past = p.past(of: files[0])! }; if let g = p.past.last?.pieces.first(where: { !FileManager.default.fileExists(atPath: $0.file) }) { throw Fail("The original \"\((g.file as NSString).lastPathComponent)\" has been moved, so this can't be changed further.") } }
         else { var c = Cut(); for f in files { try live(); c.pieces.append(.init(file: f, from: 0, to: try await Edits.length(f))) }; p = .init(past: [c], files: [], at: Date()) }
-        var c = p.past.last!, did: [String] = [], levels: [String: [Float]] = [:]
+        var c = p.past.last!, did: [String] = [], steps: [(was: Cut, did: [String])] = [], levels: [String: [Float]] = [:]
         func sound(_ c: Cut) async throws -> [String: [Float]] { for f in Set(c.pieces.map(\.file)) where levels[f] == nil { try live(); note("Listening to it"); levels[f] = try await Cut.levels(f) }; return levels }
         for e in edits {
             try live()
-            if (e["op"] as? String)?.lowercased() == "undo" { if !did.isEmpty { c = p.past.last!; did = [] } else { guard p.past.count > 1 else { throw Fail("There is nothing to undo.") }; p.past.removeLast(); c = p.past.last! }; did.append("undid the last edit"); continue }
-            did.append(try await Edits.apply(e, to: &c, sound: sound))
+            if (e["op"] as? String)?.lowercased() == "undo" {
+                // First what was done just now, one at a time, then the videos before this one.
+                if let s = steps.popLast() { let last = did.last ?? ""; c = s.was; did = s.did + ["undid this: \(last)"]; continue }
+                guard p.past.count > 1 else { throw Fail("There is nothing to undo.") }; p.past.removeLast(); c = p.past.last!; did.append("undid the \(did.isEmpty ? "last edit" : "edit before that")"); continue
+            }
+            let was = c, said = try await Edits.apply(e, to: &c, sound: sound); steps.append((was, did)); did.append(said)
         }
         if c.music != nil { _ = try await sound(c) }
-        let plain = c.pieces.count == 1 && did == ["undid the last edit"] && p.past.count == 1, out = plain ? URL(fileURLWithPath: c.pieces[0].file) : Edits.out(c, name: a["name"] as? String)
+        let undone = edits.contains { ($0["op"] as? String)?.lowercased() == "undo" }, whole = c.pieces.count == 1 ? try await Edits.length(c.pieces[0].file) : 0
+        let plain = undone && p.past.count == 1 && c.pieces.count == 1 && c == Cut(pieces: [.init(file: c.pieces[0].file, from: 0, to: whole)]), out = plain ? URL(fileURLWithPath: c.pieces[0].file) : Edits.out(c, name: a["name"] as? String)
         var text: String
         if plain { text = "Undone. That is the original again." } else {
             note("Making the video"); let l = levels
@@ -187,7 +205,11 @@ extension Tools {
             text = "Made \"\(out.lastPathComponent)\" beside the original: \(Cut.clock(m.length)), \(Int(m.size.width))x\(Int(m.size.height)). It was checked. Done: \(did.isEmpty ? "joined the clips" : did.joined(separator: "; "))."
             if !m.captions.isEmpty { text += " The captions start: \"\(Safety.short(m.captions.prefix(6).map(\.text).joined(separator: " "), 120))\"." }
         }
-        if c != p.past.last { p.past.append(c); if p.past.count > 30 { p.past.removeFirst() } }; if !plain { p.files.append(out.path) }; p.at = Date(); r.all.append(p); r.save()
+        if c != p.past.last { p.past.append(c); if p.past.count > 30 { p.past.removeFirst() } }; if !plain {
+            // A name can be free again after its video was thrown away. Then it is this one's.
+            for i in r.all.indices { r.all[i].files.removeAll { $0 == out.path }; r.all[i].made?[out.path] = nil }
+            p.files.append(out.path); p.made = (p.made ?? [:]).filter { p.files.suffix(30).contains($0.key) }; p.made![out.path] = .init(cut: c, was: p.past.dropLast().last)
+        }; p.at = Date(); r.all.append(p); r.save()
         try live(); receipt = plain ? "Back to the original" : "Saved as \(out.lastPathComponent)"
         #if TESTING
         if Reel.other != nil { return text }

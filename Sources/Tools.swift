@@ -759,13 +759,14 @@ final class Tools {
             let slide = Screen.frontApp?.bundleIdentifier == "com.microsoft.Powerpoint" && !AX.dialog() || Screen.frontApp?.bundleIdentifier == "com.apple.mail" && !AX.dialog() && f.flatMap(AX.facts)?.role == "AXWebArea"        // a new line is the next bullet in a slide, and just that in an email
             let paper = slide || Mend.paper(f.map(AX.bundle) ?? "", role: f.flatMap(AX.facts)?.role ?? "")
             let sheet = (s.contains("\t") || s.contains("\n") || feed != nil) && Mend.sheet(f.map(AX.bundle) ?? Screen.frontApp?.bundleIdentifier ?? "", dialog: AX.dialog())
-            func plain(_ t: String) -> String { let l = t.replacingOccurrences(of: "\n", with: " "); return sheet ? l.replacingOccurrences(of: "\t", with: " ") : l }
+            func plain(_ t: String) -> String { let l = t.replacingOccurrences(of: "\n", with: " "); return sheet ? t.replacingOccurrences(of: "\n", with: ";").replacingOccurrences(of: "\t", with: ";") : l }        // cells side by side are not one number
             func check() throws -> Verdict {
                 let f = try AX.focus(), x = try f.map(facts)
                 return Safety.typing(paper || sheet ? plain(all) : all, bundle: f.map(AX.bundle) ?? Screen.frontApp?.bundleIdentifier ?? "", secure: IsSecureEventInputEnabled() || x?.secure ?? false, role: x?.role ?? "", box: f.map { "\(x?.name ?? "") \(AX.str($0, "AXPlaceholderValue"))" } ?? "", intent: intent)
             }
-            guard !Safety.completesCard(typed, s) else { throw Fail("That looks like a card number. The user must type payment details.") }
+            guard !Safety.completesCard(sheet ? [] : typed, sheet ? plain(s) : s) else { throw Fail("That looks like a card number. The user must type payment details.") }
             try await passes(try check())
+            if let f, Shell.answers(s, bundle: AX.bundle(f), title: screen.before().title, focus: AX.str(f, kAXDescriptionAttribute) + " " + AX.str(f, kAXTitleAttribute), screen: AX.str(f, kAXValueAttribute), typed: written) { throw Fail(Shell.yours) }
             let before = screen.before(), now = try AX.focus()
             if (f == nil) != (now == nil) || (f != nil && !CFEqual(f!, now!)) { throw Fail("The focus moved.", look: true) }
             if case .refuse(let why) = try check() { throw Fail(why) }
@@ -805,7 +806,7 @@ final class Tools {
                         idle = Date(); let was = all; all = t
                         func halted(_ why: String) -> Fail { Fail("Typing stopped after \"\(Safety.short(String(was.suffix(50))))\". \(why)", look: true) }
                         guard t.hasPrefix(was), t.count <= 6000 else { throw halted("The text was too long.") }
-                        if Safety.completesCard(typed, part) { throw halted("That looks like a card number. The user must type payment details.") }
+                        if Safety.completesCard(sheet ? [] : typed, sheet ? plain(part) : part) { throw halted("That looks like a card number. The user must type payment details.") }
                         if case .refuse(let why) = try check() { throw halted(why) }
                         typed = (typed + [part]).suffix(24); written += part; try put(part)
                     }
@@ -825,7 +826,7 @@ final class Tools {
             var parts = try str(a, "keys").lowercased().replacingOccurrences(of: " ", with: "").split(separator: "+").map(String.init)
             let alias = ["command": "cmd", "option": "alt", "opt": "alt", "control": "ctrl", "esc": "escape", "backspace": "delete"]
             parts = parts.map { alias[$0] ?? $0 }
-            guard let k = parts.last, Screen.keys[k] != nil else { throw Fail("Unknown key.") }
+            guard let k = parts.last, Screen.stroke(k, Set(parts.dropLast())) != nil else { throw Fail(Screen.missing(parts.last ?? "")) }
             let mods = Set(parts.dropLast()); guard mods.isSubset(of: ["cmd", "alt", "ctrl", "shift"]) else { throw Fail("Unknown shortcut.") }
             let before = screen.before(), f = try AX.focus(), x = try f.map(facts), role = x?.role ?? ""
             let hint = f.map { [x!.sub, AX.str($0, kAXDescriptionAttribute), AX.str($0, kAXTitleAttribute), AX.str($0, "AXPlaceholderValue")].joined(separator: " ").lowercased() } ?? ""
@@ -977,7 +978,7 @@ final class Tools {
         screen.click(p, right: right, count: count)
     }
     /// The words of a dialog in the app being clicked, or nil if there is none.
-    func alert(_ bundle: String) -> String? { bundle == Screen.frontApp?.bundleIdentifier ? AX.alert()?.text : nil }
+    func alert(_ bundle: String) -> String? { bundle == Screen.frontApp?.bundleIdentifier ? AX.warning() : nil }
     private func allowed(_ e: AXUIElement, _ what: String) async throws {
         let u = try screen.name(e, insides: true), v = Safety.click(bundle: u.bundle, label: u.label, described: what, role: u.role, count: 1, alert: alert(u.bundle), intent: intent)
         try await passes(v); if v == .allow { return }

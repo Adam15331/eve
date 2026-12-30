@@ -15,7 +15,8 @@ enum Instant {
         // Speech and quick typing leave out the little marks.
         for (a, b) in [("whats", "what's"), ("whos", "who's"), ("wheres", "where's"), ("hows", "how's"), ("whens", "when's"), ("im", "i'm"), ("ive", "i've"), ("dont", "don't"), ("cant", "can't"), ("thats", "that's"), ("isnt", "isn't")] { t = t.replacingOccurrences(of: "\\b\(a)\\b", with: b, options: .regularExpression) }
         t = t.replacing(#/^(?:(?:hey|hi|ok|okay|so|and|um|uh|eve|please|quick question|do you know|can you|could you|tell me|work out|calculate|just)[, ]+)+/#, with: "")
-        return t.replacing(#/(?:[, ]+(?:please|eve|thanks|for me))+$/#, with: "").trimmingCharacters(in: CharacterSet(charactersIn: " .?!"))
+        while !Direct.belongs(t, search: false) { let n = t.replacing(#/[, ]+(?:please|eve|thanks|for me)$/#, with: ""); if n == t { break }; t = n }
+        return t.trimmingCharacters(in: CharacterSet(charactersIn: " .?!"))
     }
     private static let small = ["zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90]
     /// "twenty five" is 25, "two and a half" is 2.5, "3 million" is 3000000.
@@ -101,10 +102,11 @@ enum Instant {
         guard t.wholeMatch(of: #/(?:[\d.+\-*\/^()! ]|sqrt|cbrt)+/#) != nil, t.firstMatch(of: #/\d ?[+\-*\/^!]|sqrt|cbrt/#) != nil, let v = value(t) else { return nil }
         return said(v, money)
     }
-    /// "Split 86 pounds 40 between four people."
+    /// "Split 86 pounds 40 between four people." "Share 3 photos with 2 friends" is something to do, not a sum.
     static func share(_ want: String) -> String? {
         let t = digits(plain(want).replacing(#/[$£€]/#, with: "")), money = want.contains("$") || want.contains("dollar") ? "$" : want.contains("€") || want.contains("euro") ? "€" : want.contains("£") || want.contains("pound") ? "£" : ""
-        guard let m = t.firstMatch(of: #/\b(?:split|share|divide)(?:s|d)? (?:up |the |a |bill |of )*(\d+(?:\.\d+)?)(?: (?:pounds?|dollars?|euros?|quid|bucks))?(?: (?:and )?(\d{1,2}))?(?: (?:p|pence|cents?))?(?: \w+)? (?:between|by|among|amongst|into|with) (\d+)\b/#), let a = Decimal(string: String(m.1)), let n = Decimal(string: String(m.3)), n > 0 else { return nil }
+        guard let m = t.firstMatch(of: #/\b(?:split|share|divide)(?:s|d)? (?:up |the |a |bill |of )*(\d+(?:\.\d+)?)(?: (?:pounds?|dollars?|euros?|quid|bucks))?(?: (?:and )?(\d{1,2}))?(?: (?:p|pence|cents?))?(?: \w+)? (?:between|by|among|amongst|into|with) (\d+)\b/#), let a = Decimal(string: String(m.1)), let n = Decimal(string: String(m.3)), n > 0,
+              !(money.isEmpty && t.contains(#/^share\b.* with \d/#)) else { return nil }
         return said((a + (m.2.flatMap { Decimal(string: String($0)) } ?? 0) / 100) / n, money).replacing(#/\.$/#, with: "") + " each."
     }
     /// Days from one date to another, and the time so many minutes or hours later.
@@ -124,7 +126,7 @@ enum Instant {
     /// Letters are counted, not guessed: an AI sees words, not letters.
     static func letters(_ want: String) -> String? {
         let t = plain(want), stands: Set<String> = ["it", "this", "that", "these", "those", "them", "me", "spell", "say", "word"]        // not the word itself
-        if let m = t.wholeMatch(of: #/how many (?:letter )?([a-z])(?:'?s)? (?:are |is )?(?:there |in )*(?:the word )?"?([a-z]+)"?/#), let l = m.1.first, !["day", "week", "month", "year"].contains(String(m.2)), !stands.contains(String(m.2)) { let n = m.2.filter { $0 == l }.count; return n == 0 ? "None." : "\(n)." }
+        if let m = t.wholeMatch(of: #/how many (?:letter )?([a-z])(?:'?s)? (?:are |is )?(?:there |in )*(?:the word )?"?([a-z]+)"?/#), let l = m.1.first, !["day", "week", "month", "year"].contains(String(m.2)), !stands.contains(String(m.2)), !(m.2.count < 4 && [String(m.1), String(m.2)].allSatisfy { x in measures.contains { x.range(of: "^(?:\($0.0))$", options: .regularExpression) != nil } }) { let n = m.2.filter { $0 == l }.count; return n == 0 ? "None." : "\(n)." }
         if let m = t.wholeMatch(of: #/how many letters (?:are |is )?(?:there |in )*(?:the word )?"?([a-z]+)"?/#), !["alphabet", "english"].contains(String(m.1)), !stands.contains(String(m.1)) { return "\(m.1.count)." }
         if let m = t.wholeMatch(of: #/(?:what(?:'s| is) |how do you )?(?:spell |say )?"?([a-z]+)"? (?:spelled |spelt )?backwards?/#), !stands.contains(String(m.1)) { return String(m.1.reversed()) + "." }
         return nil
@@ -144,14 +146,14 @@ enum Instant {
         var t = digits(plain(want).replacing("°", with: " degrees ")).replacing(#/(\d)([a-z])/#, with: { "\($0.1) \($0.2)" }).replacing(#/\s+/#, with: " ")
         t = t.replacing(#/^(?:what's|whats|what is|how much is|how (?:long|far|heavy|hot|tall|fast) is|convert|turn|change) /#, with: "")
         var n = "", from = "", to = "", more: Substring = ""
-        if let m = t.wholeMatch(of: #/how (?:many|much) ([a-z\/ ]+?) (?:are |is |do |does |make )?(?:there |in |make |you get )*(?:up )?(a|an|one|half an?|-?[\d.]+)? ?([a-z\/ ]+?)(?: and ([\d.]+) (?:inches|inch|in))?(?: (?:have|has|is|are|make))?/#) { to = String(m.1); n = m.2.map(String.init) ?? "a"; from = String(m.3); more = m.4 ?? "" }
+        if let m = t.wholeMatch(of: #/how (?:many|much) ([a-z\/ ]+?) (?:are |is |do |does |make )?(?:there |in |make |you get )*(?:up )?(an?\b|one\b|half an?\b|-?[\d.]+)? ?([a-z\/ ]+?)(?: and ([\d.]+) (?:inches|inch|in))?(?: (?:have|has|is|are|make))?/#) { to = String(m.1); n = m.2.map(String.init) ?? "a"; from = String(m.3); more = m.4 ?? "" }
         else if let m = t.wholeMatch(of: #/(a|an|half an?|-?[\d.]+) ([a-z\/ ]+?)(?: (?:and )?([\d.]+)(?: (?:inches|inch|in))?)? (?:to|into|in|as|equals how many) ([a-z\/ ]+)/#) { n = String(m.1); from = String(m.2); more = m.3 ?? ""; to = String(m.4) }
         func find(_ s: String) -> (String, String, Decimal, String)? { measures.first { s.trimmingCharacters(in: .whitespaces).range(of: "^(?:the )?(?:\($0.0))$", options: .regularExpression) != nil } }
         guard let a = find(from), let b = find(to), a.1 == b.1, a.3 != b.3, var x = n.hasPrefix("half") ? Decimal(string: "0.5") : Decimal(string: n) ?? (n.hasPrefix("a") || n == "one" ? 1 : nil) else { return nil }
         if a.1 == "f" { let v = a.2 == 0 ? x * 9 / 5 + 32 : (x - 32) * 5 / 9; var o = Decimal(), i = v; NSDecimalRound(&o, &i, 1, .plain); return (o == v ? "" : "About ") + said(o) + b.3 + "." }
         if !more.isEmpty { guard a.3 == "feet", let e = Decimal(string: String(more)) else { return nil }; x += e / 12 }
         let v = said(x * a.2 / b.2), us = a.1 == "v" && [a.3, b.3].contains { ["gallons", "pints", "cups", "quarts"].contains($0) } && !["gallons", "pints", "cups", "quarts", "tablespoons", "teaspoons"].contains(b.3 == "litres" || b.3 == "ml" ? b.3 : a.3)
-        return cap(v) + " " + (v == "1" && b.3.hasSuffix("s") ? String(b.3.dropLast()) : b.3) + (us ? ", in US measures." : ".")
+        return cap(v) + " " + (v == "1" ? ["feet": "foot", "inches": "inch"][b.3] ?? (b.3.hasSuffix("s") ? String(b.3.dropLast()) : b.3) : b.3) + (us ? ", in US measures." : ".")
     }
     static func cap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
     private static let zones = ["japan": "Asia/Tokyo", "india": "Asia/Kolkata", "mumbai": "Asia/Kolkata", "delhi": "Asia/Kolkata", "new delhi": "Asia/Kolkata", "bangalore": "Asia/Kolkata", "uk": "Europe/London", "the uk": "Europe/London", "england": "Europe/London", "scotland": "Europe/London", "britain": "Europe/London", "manchester": "Europe/London", "china": "Asia/Shanghai", "beijing": "Asia/Shanghai", "germany": "Europe/Berlin", "munich": "Europe/Berlin", "france": "Europe/Paris", "italy": "Europe/Rome", "milan": "Europe/Rome", "spain": "Europe/Madrid", "barcelona": "Europe/Madrid", "ireland": "Europe/Dublin", "greece": "Europe/Athens", "turkey": "Europe/Istanbul", "egypt": "Africa/Cairo", "pakistan": "Asia/Karachi", "south korea": "Asia/Seoul", "korea": "Asia/Seoul", "philippines": "Asia/Manila", "the philippines": "Asia/Manila", "uae": "Asia/Dubai", "the uae": "Asia/Dubai", "abu dhabi": "Asia/Dubai", "saudi arabia": "Asia/Riyadh", "new zealand": "Pacific/Auckland", "south africa": "Africa/Johannesburg", "cape town": "Africa/Johannesburg", "nigeria": "Africa/Lagos", "kenya": "Africa/Nairobi",

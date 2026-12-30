@@ -29,7 +29,8 @@ enum KeysTests {
         t("frozen", Awake.frozen(130, beat: 100, last: 125) && !Awake.frozen(120, beat: 100, last: 115)); t("the whole Mac was busy, or asleep", !Awake.frozen(200, beat: 100, last: 105))
     }
     /// Looks every 0.08 s, as eve does. Each part: how long, key alone or not, seconds since typing at its start, since clicking, pointer.
-    static func hold(_ x: [(Double, Bool, Double, Double, CGFloat)]) -> Int { var h = Hold(), now = 100.0, n = 0; for (d, on, typed, clicked, x) in x { var t = 0.0; while t < d { if h.see(alone: on, now: now, typed: typed + t, clicked: clicked + t, at: .init(x: x, y: 0)) { n += 1 }; t += 0.08; now += 0.08 } }; return n }
+    /// The key is let go at the end, and wherever it isn't down, unless `lets` is false: then another key of its kind came down too.
+    static func hold(_ x: [(Double, Bool, Double, Double, CGFloat)], lets: Bool = true) -> Int { var h = Hold(), now = 100.0, n = 0, last = (9.0, 9.0, CGFloat(0)); for (d, on, typed, clicked, x) in x { var t = 0.0; while t < d { if h.see(alone: on, up: !on && lets, now: now, typed: typed + t, clicked: clicked + t, at: .init(x: x, y: 0)) { n += 1 }; t += 0.08; now += 0.08 }; last = (typed + t, clicked + t, x) }; if h.see(alone: false, up: true, now: now, typed: last.0, clicked: last.1, at: .init(x: last.2, y: 0)) { n += 1 }; return n }
     static func run(_ t: (String, Bool) -> Void) {
         own(t)
         t("holding it", hold([(1, true, 9, 9, 0)]) == 1); t("held very long, still once", hold([(6, true, 9, 9, 0)]) == 1); t("let go early", hold([(0.6, true, 9, 9, 0), (1, false, 9, 9, 0)]) == 0)

@@ -102,9 +102,13 @@ struct AX {
         var k: CFTypeRef?; guard AX.hop(w, { AXUIElementCopyAttributeValue(w, kAXChildrenAttribute as CFString, &k) }) == .success, let kids = k as? [AXUIElement] else { return false }
         return kids.prefix(40).contains { str($0, kAXRoleAttribute) == "AXSheet" }
     }
-    /// The dialog or sheet in front: its words ("" if they can't be read) and its main button. Nil when there is none.
+    /// The dialog or sheet in front, or a warning that the page itself has put up: its words ("" if they can't be read), and what Return would press. Nil when there is none.
     static func alert() -> (text: String, main: String)? {
-        guard dialog(), let app = Screen.frontApp, let w = Back.window(app) else { return nil }
+        guard dialog(), let app = Screen.frontApp, let w = Back.window(app) else {
+            // In a text box outside the warning, Return belongs to that box. Clicks ask warning() instead.
+            let f = focused(), x = f.flatMap(facts); guard let b = box(f), b.within || !Safety.textual.contains(x?.role ?? "") else { return nil }
+            return (b.text, x.map { Safety.pressable.contains($0.role) ? $0.label : "" } ?? "")
+        }
         let kids = get(w, kAXChildrenAttribute) as? [AXUIElement] ?? []
         let box = kids.first { str($0, kAXRoleAttribute) == "AXSheet" } ?? w
         var words: [String] = [], queue = [box], i = 0; let stop = Date().addingTimeInterval(0.3)
@@ -114,6 +118,66 @@ struct AX {
             queue += (get(e, kAXChildrenAttribute) as? [AXUIElement] ?? []).prefix(30)
         }
         return (String(words.joined(separator: "\n").prefix(600)), (el(box, kAXDefaultButtonAttribute) ?? el(w, kAXDefaultButtonAttribute)).flatMap { facts($0)?.label } ?? "")
+    }
+    /// The words of whatever warning is up, for judging a click: a dialog, a sheet, or a box of the page's own, wherever the keyboard is.
+    static func warning() -> String? { dialog() ? alert()?.text : box(focused())?.text }
+
+    // MARK: a web page's own boxes
+    /// A box that a page has put over itself. macOS doesn't count it as a dialog, so "Your card will be charged $50" went unseen.
+    struct Box { var kind = "", words: [String] = [], buttons = 0, writes = false, cut = false }
+    static let boxes: Set<String> = ["AXApplicationAlertDialog", "AXApplicationDialog", "AXDialog"]
+    private static let loss = try! NSRegularExpression(pattern: #"\b(?:charged|billed|debited|pay|payment|purchase|order|subscri\w+|renew\w*|refund\w*|undone|permanent\w*|lost|are you sure|for good|leave (?:the |this )?(?:site|page))\b|\p{Sc}\s?\d"#, options: .caseInsensitive)
+    private static let sure = try! NSRegularExpression(pattern: #"\b(?:will be (?:\w+ )?(?:charged|billed|debited|deleted|erased|lost|removed)|undone|permanently|are you sure)\b"#, options: .caseInsensitive)
+    private static let cookies = try! NSRegularExpression(pattern: #"\b(?:cookies?|gdpr|your privacy|privacy (?:choices|preferences|settings))\b"#, options: .caseInsensitive)
+    /// Its words, if it warns of something. Cookie banners don't, nor does a box to write or shop in, such as a new email.
+    static func warns(_ b: Box) -> String? {
+        let t = String(b.words.joined(separator: "\n").prefix(600)); guard boxes.contains(b.kind) else { return nil }
+        if t.isEmpty { return b.cut && b.kind == "AXApplicationAlertDialog" ? "" : nil }
+        if cookies.hits(t), !sure.hits(t) { return nil }
+        if b.kind == "AXApplicationAlertDialog" { return t }
+        return !b.writes && b.buttons <= 8 && (loss.hits(t) || !Safety.acts(t.replacingOccurrences(of: "\n", with: ". "), role: "AXButton").isDisjoint(with: [.money, .erase, .trash, .uninstall])) ? t : nil
+    }
+    /// How long looking for one may take, and how many things of the page are looked at. Every click waits for this.
+    static let glance = 0.15, most = 400
+    /// A warning on the page in front, if there is one.
+    private static func box(_ f: AXUIElement?) -> (text: String, within: Bool)? {
+        guard let app = Screen.frontApp, let w = Back.window(app) else { return nil }
+        return box(in: w, focus: f.flatMap { pid($0) == pid(w) || inPage($0) ? $0 : nil }, web: Safety.isBrowser(app.bundleIdentifier ?? "") || Screen.electron(app))
+    }
+    /// First the box that has the keyboard, then the others. Pages put their boxes last, so each level is read from its end. `web`: worth looking for a page even if the keyboard isn't in one.
+    static func box(in w: AXUIElement, focus: AXUIElement?, web: Bool) -> (text: String, within: Bool)? {
+        let end = Date().addingTimeInterval(glance); var x = focus, area: AXUIElement?, seen: [AXUIElement] = []
+        for _ in 0..<40 {
+            guard let e = x, area == nil, Date() < end, let p = part(e) else { break }
+            if boxes.contains(p.sub) { seen.append(e); if let t = warns(read(e, p.sub, end)) { return (t, true) } }
+            if p.role == "AXWebArea" { area = e }; x = el(e, kAXParentAttribute)
+        }
+        guard web || area != nil else { return nil }; let page = area.flatMap(frame)
+        var line = [(area ?? w, area != nil)], i = 0
+        while i < line.count, i < most, Date() < end {
+            let (e, inside) = line[i]; i += 1; guard let p = part(e) else { continue }
+            if inside, boxes.contains(p.sub), !seen.contains(where: { CFEqual($0, e) }), let r = p.frame, r.width > 40, r.height > 20, page.map({ $0.intersects(r) }) ?? true, let t = warns(read(e, p.sub, end)) { return (t, false) }
+            if ["AXStaticText", "AXImage", "AXButton", "AXLink", "AXTextArea", "AXTextField", "AXMenuBar"].contains(p.role) { continue }
+            let web = inside || p.role == "AXWebArea"; line += p.kids.suffix(60).reversed().map { ($0, web) }
+        }
+        return nil
+    }
+    private static func part(_ e: AXUIElement) -> (role: String, sub: String, words: String, frame: CGRect?, kids: [AXUIElement])? {
+        var out: CFArray?; let a = [kAXRoleAttribute, kAXSubroleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute]
+        guard hop(e, { AXUIElementCopyMultipleAttributeValues(e, a as CFArray, [], &out) }) == .success, let v = out as? [AnyObject], v.count == a.count else { return nil }
+        return (v[0] as? String ?? "", v[1] as? String ?? "", [2, 3, 4].lazy.compactMap { v[$0] as? String }.first { !$0.isEmpty } ?? "", rect(v[5], v[6]), v[7] as? [AXUIElement] ?? [])
+    }
+    private static func read(_ e: AXUIElement, _ kind: String, _ end: Date) -> Box {
+        var b = Box(kind: kind), line = [e], i = 0; let stop = max(end, Date().addingTimeInterval(0.05))
+        while i < line.count {
+            if i >= 120 || Date() > stop { b.cut = true; break }
+            let p = part(line[i]); i += 1; guard let p else { continue }
+            if i == 1 || p.role == "AXStaticText" || p.role == "AXHeading" && p.kids.isEmpty { let t = p.words.trimmingCharacters(in: .whitespacesAndNewlines); if !t.isEmpty, b.words.last != t { b.words.append(t) } }
+            if p.role == "AXTextArea" { b.writes = true }
+            if Safety.pressable.contains(p.role), p.role != "AXImage" { b.buttons += 1; continue }        // what a button says is for the button
+            line += p.kids.prefix(40)
+        }
+        return b
     }
     /// Whatever has the keyboard, in any app. In practice, only the practice window counts.
     private static var whole: AXUIElement {
@@ -297,6 +361,11 @@ final class Screen {
     static var sight: Bool { CGPreflightScreenCaptureAccess() }
     #endif
 
+    #if TESTING
+    static var practising: Bool { practice }
+    #else
+    static let practising = false
+    #endif
     init() { _ = AX.setUp }
 
     /// Positions given to the model, in lists and pictures alike, are on a screen this many units long.
@@ -706,7 +775,8 @@ final class Screen {
         var n: CFArray?; return AX.hop(e, { AXUIElementCopyActionNames(e, &n) }) == .success && (n as? [String])?.contains(kAXPressAction) == true
     }
     /// False only if the press certainly didn't happen. A slow answer usually means it opened something, so it is never repeated.
-    func press(_ e: AXUIElement) -> Bool { touched = Date(); let r = AX.hop(e, { AXUIElementPerformAction(e, kAXPressAction as CFString) }); return r == .success || r == .cannotComplete }
+    /// Never one of eve's own buttons: a question is for the user to answer.
+    func press(_ e: AXUIElement) -> Bool { if !Screen.practising, AX.pid(e) == getpid() { return false }; touched = Date(); let r = AX.hop(e, { AXUIElementPerformAction(e, kAXPressAction as CFString) }); return r == .success || r == .cannotComplete }
 
     /// The middle of the front window, for scrolling.
     func middle() -> CGPoint {
@@ -768,21 +838,89 @@ final class Screen {
             usleep(3_000)
         }
     }
-    static let keys: [String: Int] = [
+    /// Every key that can be pressed as it is, on the keyboard layout in use, by its name.
+    static var keys: [String: Int] { Layout.now.names }
+    /// How to press a key for a shortcut, or nil if this keyboard hasn't got it.
+    static func stroke(_ key: String, _ mods: Set<String>) -> Layout.Key? { Layout.now.stroke(key, mods) }
+    /// Why a key can't be pressed, for whoever asked.
+    static func missing(_ key: String) -> String { key.count == 1 ? "This keyboard has no \"\(key)\" key for that shortcut. Use a menu or a button instead." : "Unknown key." }
+    func press(_ key: String, _ mods: Set<String>) {
+        guard let k = Screen.stroke(key, mods) else { return }
+        var f: CGEventFlags = []
+        if mods.contains("cmd") { f.insert(.maskCommand) }; if mods.contains("shift") || k.shift { f.insert(.maskShift) }
+        if mods.contains("alt") { f.insert(.maskAlternate) }; if mods.contains("ctrl") { f.insert(.maskControl) }
+        for down in [true, false] { let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(k.code), keyDown: down); e?.flags = f; post(e); usleep(down ? 35_000 : 5_000) }
+    }
+}
+
+/// Where each letter and sign is on the keyboard layout in use. The numbers macOS gives to keys are places on an American keyboard: the place of A there is Q on a French one, and Command-Q quits the app.
+struct Layout {
+    struct Key: Equatable { var code: Int, shift = false }
+    /// The same place on every keyboard.
+    static let fixed: [String: Int] = [
         "return": kVK_Return, "enter": kVK_Return, "tab": kVK_Tab, "space": kVK_Space, "delete": kVK_Delete, "forwarddelete": kVK_ForwardDelete,
         "escape": kVK_Escape, "up": kVK_UpArrow, "down": kVK_DownArrow, "left": kVK_LeftArrow, "right": kVK_RightArrow, "home": kVK_Home, "end": kVK_End,
-        "pageup": kVK_PageUp, "pagedown": kVK_PageDown, "a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E, "f": kVK_ANSI_F,
+        "pageup": kVK_PageUp, "pagedown": kVK_PageDown]
+    private static let american: [String: Int] = ["a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E, "f": kVK_ANSI_F,
         "g": kVK_ANSI_G, "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J, "k": kVK_ANSI_K, "l": kVK_ANSI_L, "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O,
         "p": kVK_ANSI_P, "q": kVK_ANSI_Q, "r": kVK_ANSI_R, "s": kVK_ANSI_S, "t": kVK_ANSI_T, "u": kVK_ANSI_U, "v": kVK_ANSI_V, "w": kVK_ANSI_W, "x": kVK_ANSI_X,
         "y": kVK_ANSI_Y, "z": kVK_ANSI_Z, "0": kVK_ANSI_0, "1": kVK_ANSI_1, "2": kVK_ANSI_2, "3": kVK_ANSI_3, "4": kVK_ANSI_4, "5": kVK_ANSI_5, "6": kVK_ANSI_6,
         "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9, "-": kVK_ANSI_Minus, "=": kVK_ANSI_Equal, "[": kVK_ANSI_LeftBracket, "]": kVK_ANSI_RightBracket, ",": kVK_ANSI_Comma, ".": kVK_ANSI_Period, "/": kVK_ANSI_Slash]
-    func press(_ key: String, _ mods: Set<String>) {
-        guard let code = Screen.keys[key] else { return }
-        var f: CGEventFlags = []
-        if mods.contains("cmd") { f.insert(.maskCommand) }; if mods.contains("shift") { f.insert(.maskShift) }
-        if mods.contains("alt") { f.insert(.maskAlternate) }; if mods.contains("ctrl") { f.insert(.maskControl) }
-        for down in [true, false] { let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: down); e?.flags = f; post(e); usleep(down ? 35_000 : 5_000) }
+    private static let pad = [kVK_ANSI_Keypad0, kVK_ANSI_Keypad1, kVK_ANSI_Keypad2, kVK_ANSI_Keypad3, kVK_ANSI_Keypad4, kVK_ANSI_Keypad5, kVK_ANSI_Keypad6, kVK_ANSI_Keypad7, kVK_ANSI_Keypad8, kVK_ANSI_Keypad9]
+
+    let id: String
+    /// What the keys give by themselves, and with Command held: a Russian or Arabic keyboard gives Latin letters then.
+    private let plain: [String: Key], cmd: [String: Key]
+    let names: [String: Int]
+
+    /// `spare`: where to look for what this layout can't type at all.
+    init(_ s: TISInputSource, spare: TISInputSource? = nil) {
+        id = Layout.id(s); var p = Layout.read(s, 0), c = Layout.read(s, UInt32(cmdKey >> 8))
+        if let spare { p.merge(Layout.read(spare, 0)) { a, _ in a }; c.merge(Layout.read(spare, UInt32(cmdKey >> 8))) { a, _ in a } }
+        if p.isEmpty, c.isEmpty { p = Layout.american.mapValues { Key(code: $0) } }        // nothing can be read: as it always was
+        plain = p; cmd = c; var n = Layout.fixed
+        for k in Layout.american.keys { if let x = c[k] ?? p[k], !x.shift { n[k] = x.code } }
+        names = n
     }
+    private static func prop(_ s: TISInputSource, _ k: CFString) -> AnyObject? { TISGetInputSourceProperty(s, k).map { Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() } }
+    static func id(_ s: TISInputSource) -> String { prop(s, kTISPropertyInputSourceID) as? String ?? "" }
+    private static func read(_ s: TISInputSource, _ held: UInt32) -> [String: Key] {
+        guard let d = prop(s, kTISPropertyUnicodeKeyLayoutData) as? Data else { return [:] }; let kind = UInt32(LMGetKbdType())
+        return d.withUnsafeBytes { b in
+            guard let l = b.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return [:] }; var o: [String: Key] = [:]
+            for shift in [false, true] { for k in 0..<128 where !(65...92).contains(k) {        // the number pad is only for numbers that are nowhere else
+                var dead: UInt32 = 0, n = 0, u = [UniChar](repeating: 0, count: 4)
+                guard UCKeyTranslate(l, UInt16(k), UInt16(kUCKeyActionDown), held | (shift ? UInt32(shiftKey >> 8) : 0), kind, OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, 4, &n, &u) == noErr, n == 1 else { continue }
+                let c = String(utf16CodeUnits: u, count: 1); guard american[c] != nil, o[c] == nil else { continue }
+                // Shift with a number is another shortcut, and Command-Shift-3 takes a picture of the screen. The number pad has the bare number.
+                if shift, let v = Int(c) { o[c] = Key(code: pad[v]) } else { o[c] = Key(code: k, shift: shift) }
+            } }
+            return o
+        }
+    }
+    func stroke(_ k: String, _ mods: Set<String>) -> Key? {
+        if let c = Layout.fixed[k] { return Key(code: c) }
+        let on = mods.contains("cmd"); guard let x = on ? cmd[k] ?? plain[k] : plain[k] ?? cmd[k] else { return nil }
+        return x.shift && on && [kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6].contains(x.code) ? nil : x
+    }
+
+    private static var kept: Layout?
+    #if TESTING
+    static var pretend: Layout?
+    #endif
+    /// Asked for at every key, since the user can change the layout at any time. The tables are only made again when it has. macOS answers this on the main thread only.
+    static var now: Layout {
+        #if TESTING
+        if let pretend { return pretend }
+        #endif
+        return AX.hop {
+            guard let s = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() ?? TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() else { return Layout() }
+            if let k = kept, k.id == id(s) { return k }
+            let latin = prop(s, kTISPropertyInputSourceIsASCIICapable) as? Bool ?? true
+            let l = Layout(s, spare: latin ? nil : TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()); kept = l; return l
+        }
+    }
+    private init() { id = ""; plain = Layout.american.mapValues { Key(code: $0) }; cmd = plain; names = Layout.fixed.merging(Layout.american) { a, _ in a } }
 }
 
 /// `look` adds what is on screen now, so the model can carry on without asking.

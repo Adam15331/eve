@@ -9,13 +9,24 @@ enum Direct {
         return (0..<m.numberOfRanges).map { Range(m.range(at: $0), in: s).map { String(s[$0]) } ?? "" }
     }
     private static let front = rx(#"^(?:(?:hey|hi|hello|ok|okay|so|um|uh|eve|jarvis|please|just|can you|could you|will you|would you|i want you to|i need you to|i want to|go ahead and|let'?s|now)[, ]+)+"#)
-    private static let back = rx(#"(?:[, ]+(?:please|for me|now|right now|real(?:ly)? quick(?:ly)?|quick(?:ly)?|thanks|thank you|eve|jarvis))+$"#)
+    private static let back = rx(#"[, ]+(?:please|for me|right now|now|real(?:ly)? quick(?:ly)?|quick(?:ly)?|thanks|thank you|eve|jarvis)$"#)
+    private static let seeks = rx(#"^(?:search|google|look up|look for|find)\b"#)
+    /// "Christmas Eve" and "Apocalypse Now" end in words that are otherwise only said to eve.
+    private static let titled = rx(#"\b(?:christmas|xmas|new ?year'?s?|years|hallow\w*|easter|midsummer|holiday|wedding|all about|wall[- ]?e|and|&|of|for|about|named|called|saint|st) eve$|\b(?:apocalypse|here and|don'?t look|until|till) now$"#)
+    private static let last = rx(#"\b(?:eve|now)$"#), spoken = rx(#"(?:,\s*(?:right )?|\b(?:please|thanks|thank you|for me|quick|quickly) )(?:eve|now)$"#)
+    /// Whether the last word belongs to what they are talking about. After a comma it never does; in a search it always might.
+    static func belongs(_ s: String, search: Bool? = nil) -> Bool {
+        guard hits(last, s), !hits(spoken, s) else { return false }
+        return search ?? hits(seeks, s) || hits(titled, s)
+    }
     static func trim(_ s: String) -> String {
         func cut(_ r: NSRegularExpression, _ t: String) -> String { r.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "") }
         let ends = CharacterSet(charactersIn: " .,!?\n")
         let t = s.replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: ends)
         guard t.utf16.count < 1000 else { return t }        // no order is that long, and a pasted page would take seconds
-        return cut(back, cut(front, t)).trimmingCharacters(in: ends)
+        var o = cut(front, t)
+        while !belongs(o) { let n = cut(back, o); if n == o { break }; o = n }
+        return o.trimmingCharacters(in: ends)
     }
 
     private static let places: [(String, String)] = [("youtube", "https://www.youtube.com/results?search_query="), ("google maps", "https://www.google.com/maps/search/"), ("maps", "https://www.google.com/maps/search/"), ("google images", "https://www.google.com/search?tbm=isch&q="),
