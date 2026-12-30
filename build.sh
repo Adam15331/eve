@@ -6,7 +6,7 @@ stop() { echo "$1" >&2; exit 1; }
 [[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" == 1 ]] || stop "eve needs a Mac with an Apple chip (M1 or newer), and this one has an Intel chip."
 os=$(sw_vers -productVersion); (( ${os%%.*} >= 26 )) || stop "eve needs macOS 26 or newer, and this Mac has macOS $os. Update it in System Settings, General, Software Update."
 # Every Apple compiler on this Mac that is new enough, newest first. An older Xcode may be the chosen one while a newer compiler sits beside it.
-chosen=${DEVELOPER_DIR:-$(xcode-select -p 2>/dev/null)}; found=(); why=""
+chosen=${DEVELOPER_DIR:-$(xcode-select -p 2>/dev/null || true)}; found=(); why=""
 for d in "$chosen" /Library/Developer/CommandLineTools /Applications/Xcode*.app/Contents/Developer(N) ~/Applications/Xcode*.app/Contents/Developer(N); do
   [[ -n "$d" && -d "$d" ]] && (( ! ${found[(I)* $d]} )) || continue
   v=$(DEVELOPER_DIR=$d xcrun swiftc --version 2>&1) || { why=${why:-"Apple's tools aren't ready. Open Xcode once and accept its licence (or run: sudo xcodebuild -license), then run this again."}; continue; }
@@ -49,6 +49,16 @@ cat > "$A/Contents/Info.plist" <<P
 </dict></plist>
 P
 xattr -cr "$A"
+# The hardened runtime keeps other programs from loading their own code into eve and using its permissions. Under it, eve has to say what it needs.
+R=build/eve.entitlements; cat > "$R" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>com.apple.security.device.audio-input</key><true/>
+<key>com.apple.security.automation.apple-events</key><true/>
+<key>com.apple.security.personal-information.calendars</key><true/>
+</dict></plist>
+P
 # Signs eve with a key made on this Mac the first time, and kept only here. macOS then sees every later build as the same app, so nobody has to say yes to everything again.
 K=${EVE_KEYS:-~/Library/Application\ Support/eve-signing}; KC="$K/eve.keychain-db"
 newkey() {
@@ -73,11 +83,11 @@ sign() {
   # On the list only while signing, then your list is put back exactly as it was.
   trap 'security list-keychains -d user -s "${before[@]}"' EXIT INT TERM
   security list-keychains -d user -s "${before[@]}" "$KC"
-  codesign --force --timestamp=none --keychain "$KC" -s "$h" "$A" 2>/dev/null; ok=$?
+  codesign --force --options runtime --entitlements "$R" --timestamp=none --keychain "$KC" -s "$h" "$A" 2>/dev/null; ok=$?
   security list-keychains -d user -s "${before[@]}"; trap - EXIT INT TERM; security lock-keychain "$KC" 2>/dev/null
   return $ok
 }
-sign || { [[ -z "$EVE_STAGE" ]] || stop "The key could not be used."; echo "eve couldn't make its own key, so macOS may ask for the permissions again after each update."; codesign --force -s - "$A"; }
+own=1; sign || { own=""; [[ -z "$EVE_STAGE" ]] || stop "The key could not be used."; echo "eve couldn't make its own key, so macOS may ask for the permissions again after each update."; codesign --force --options runtime --entitlements "$R" -s - "$A"; }
 codesign --verify "$A" || stop "eve was built but couldn't be signed."
 # An update that eve is making for itself. eve changes over when nobody is using it.
 [[ -z "$EVE_STAGE" ]] || { echo "ready"; exit 0; }
@@ -89,11 +99,15 @@ old=""; [[ -d "$app" ]] && old=$(mark "$app")
 running() { ps -xwwo pid=,comm= | awk -v p="$app/Contents/MacOS/Eve" '{ i = $1; sub(/^ *[0-9]+ +/, "") } $0 == p { print i }'; }
 if [[ -n "$(running)" ]]; then
   kill $(running) 2>/dev/null || true
-  for n in {1..50}; do [[ -z "$(running)" ]] && break; sleep 0.1; done
+  for i in {1..50}; do [[ -z "$(running)" ]] && break; sleep 0.1; done
   [[ -z "$(running)" ]] || kill -9 $(running) 2>/dev/null || true
 fi
 mkdir -p ~/Applications; rsync -a --delete "$A/" "$app/"; open "$app"; echo "eve is in your Applications folder, and open."
-if (( n > 0 )); then echo "From now on eve updates itself."; fi
+# Said only when it is so: see Update.able and Update.same.
+if (( n == 0 )); then echo "This copy isn't exactly the released one, so it won't update itself."
+elif [[ -z "$own" ]]; then echo "Without its own key eve can't update itself, so run this again now and then to get the newest one."
+elif [[ "$(defaults read local.eve.app updateOff 2>/dev/null)" == 1 ]]; then echo "Updating by itself is turned off. You can turn it on in the menu of eve's bar."
+else echo "From now on eve updates itself."; fi
 echo "Good to know: hold Shift for about a second to turn eve on, and again to turn it off. To use other keys, right-click its bar."
 echo "Also, right-click eve's bar at the top of the screen (not the Dock icon) for its menu. Teaching it a job, using it from your phone, choosing Claude or ChatGPT and the dragon are all in there."
 if [[ -n "$old" && "$old" != "$(mark "$app")" ]]; then echo "Your Mac will ask for eve's permissions one more time. After this they stay on when you update."; fi

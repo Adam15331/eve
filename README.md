@@ -9,7 +9,7 @@
 - "Open my Watch Later and play the volcano one"
 - "Remind me to call the dentist tomorrow at 5"
 
-Everyday things happen at once, without asking an AI. For everything else, eve connects to your own Claude or ChatGPT, which looks at the window you are using and does the job.
+Everyday things happen at once, without asking an AI. For everything else, eve connects to your own Claude or ChatGPT, which looks at your screen and does the job.
 
 **eve is new and made by one person with a lot of help from AI.** Expect rough edges, and please report them.
 
@@ -17,6 +17,7 @@ Everyday things happen at once, without asking an AI. For everything else, eve c
 
 - A Mac with an Apple chip and macOS 26
 - One AI: [Claude Code](https://claude.com/claude-code), signed in with your own Claude plan, **or** the [ChatGPT app](https://chatgpt.com/download), opened and signed in (it includes Codex). No API key is needed
+- English. eve understands only English, and its captions are only for videos in English
 
 eve itself is free. Claude and ChatGPT are not part of it, and what you ask counts towards your own plan. Check Anthropic's or OpenAI's terms for how your plan may be used with other apps. With both installed, eve uses Claude; right-click the bar and choose **Think with** to switch. In our practice jobs both got the everyday ones right, and Claude was about twice as quick.
 
@@ -51,16 +52,16 @@ cd eve
 zsh build.sh
 ```
 
-3. Allow the **microphone** when eve asks. It only listens while it's open. That is all it needs to start, and opening apps, folders and websites never needs more.
+3. Allow the **microphone** when eve asks. It only listens while it's open. That is all it needs to start, and opening apps and websites never needs more. The first time you open Downloads, Desktop or Documents, your Mac may ask whether eve can look in that folder.
 4. Sign in to **one** AI: [Claude Code](https://claude.com/claude-code) **or** the [ChatGPT app](https://chatgpt.com/download). You don't need both.
 5. When eve says "All set! Try saying: open my downloads", try it.
 
 Two more permissions come up **once each**, the first time a job really needs them. If you say no, eve doesn't ask again:
 
 - **Accessibility**, so it can click and type for you.
-- **Screen & System Audio Recording**, so it can find buttons that can only be seen in a picture. The Mac calls this recording, but eve doesn't save any pictures or video of your screen.
+- **Screen & System Audio Recording**, so it can find buttons that can only be seen in a picture. The Mac calls this recording, but eve only saves a picture of your screen if you ask for a screenshot.
 
-If eve can't find a file you ask for, your Mac may also ask, once for each, whether it can look in your **Desktop, Documents and Downloads** folders. The first time you ask for a note, a reminder or a calendar event, it asks about that app too.
+If eve can't find a file you ask for, your Mac may ask about your **Desktop, Documents and Downloads** folders then too, once for each. The first time you ask for a note, a reminder or a calendar event, it asks about that app too.
 
 To turn them on later, right-click the bar and choose **Allow control of the Mac** or **Allow seeing the screen**. macOS itself may check with you now and then about screen access. That question comes from your Mac, and eve can't switch it off.
 
@@ -74,14 +75,16 @@ To change it, right-click the bar. **Turn on and off with** has holding Control,
 
 **Say "stop" to stop a job.** Say it again and eve turns off.
 
-**Right-click eve's bar for its menu.** It's easy to miss. Right-click the bar at the top of the screen, not the Dock icon. That's where you use it from your phone, choose Claude or ChatGPT, set it up again, and turn the dragon on or off.
+**Click the "…" on eve's bar for its menu,** or right-click the bar. It's the bar at the top of the screen, not the Dock icon. The menu is where you use it from your phone, choose Claude or ChatGPT, set it up again, and turn the dragon on or off.
 
-You can stop eve at any time by pressing Esc twice.
+You can stop eve at any time by pressing Esc twice, quickly, in any app. That also ends a question it is asking, or showing it a job.
+
+When eve asks Yes or No, you can click, or press Control + Command + Y to answer with the keyboard. Tab chooses and Space presses. Voice Control can't press Yes, because a Yes has to come from a real mouse or keyboard.
 
 **eve updates itself.** It checks this page every minute. A new version is built quietly in the background, which takes a minute or two, and eve changes over as soon as it isn't in use. If its bar is open, it waits for a short pause. It never does this in the middle of a job, and it waits while you play a game or use Low Power Mode. The permissions stay on. If a new version doesn't build or won't open, the old one stays. To check now, right-click the bar and choose **Check for updates**. To turn this off, untick **Update by itself** there.
 
 - Each version is signed by the maker, and eve refuses one that isn't. You are still trusting the maker's updates, so turn this off if you'd rather read the code first.
-- If you change the code, your copy never updates itself.
+- If you change the code, your copy never updates itself. Neither does one that couldn't make its own signing key. The build tells you if either is so.
 - An eve from before 29 December 2026 needs one last update by hand: run `git pull` and `zsh build.sh` in its folder. If macOS asks for the permissions then, that is the last time.
 
 The first build makes a signing key that stays on your Mac, in `Library/Application Support/eve-signing` in your home folder. It is how macOS knows an update is still eve. Keep that folder private, and don't copy it to anyone.
@@ -93,14 +96,15 @@ The first build makes a signing key that stays on your Mac, in `Library/Applicat
 - **It says Claude is too old.** Press **Update**, or run `claude update` in Terminal. You don't need to change to ChatGPT.
 - **It asks you to sign in.** Press the sign-in button and finish on the page that opens.
 - **It can't hear you.** Check that eve is on in System Settings, Privacy & Security, Microphone. You can also type.
+- **It mishears a short word.** eve uses Apple's own speech recognition, and a very short word said alone, like "pause" or "mute", can come out wrong. Say a bit more, like "pause the music". To stop eve without talking, hold Shift for about a second or press Esc twice.
 - **"Open my downloads" works, but bigger jobs don't.** Downloads needs no AI, so check your AI's sign-in and your internet.
 
 ## If an AI is helping you install this
 
 You can give this page's link to an AI and ask it to help. Notes for that AI:
 
-- **You are finished when** eve is open, the microphone is allowed, one AI is signed in, and "open my downloads" opens the Downloads folder. Accessibility and screen access come later, when a job needs them. Don't send the person to switch them on first.
-- **Before you finish, tell the person how to turn eve on and off, and about the menu,** because nothing on screen shows either: "Hold Shift for about a second to turn eve on, and again to turn it off. You can change that to any keys you like in its menu. Right-click eve's bar at the top of your screen, not the Dock icon, to see everything else it can do, like using it from your phone or teaching it a job. Say 'stop' or press Esc twice to stop it."
+- **You are finished when** eve is open, the microphone is allowed, one AI is signed in, and "open my downloads" opens the Downloads folder. The Mac may ask for access to that folder first, and the person answers that. Accessibility and screen access come later, when a job needs them. Don't send the person to switch them on first.
+- **Before you finish, tell the person how to turn eve on and off, and about the menu,** because they're easy to miss: "Hold Shift for about a second to turn eve on, and again to turn it off. You can change that to any keys you like in its menu. Click the … on eve's bar at the top of your screen to see everything else it can do, like using it from your phone or teaching it a job. Say 'stop' or press Esc twice to stop it."
 - Check first: Apple chip, macOS 26 or newer, and Apple's command line tools. `build.sh` checks these too. If it stops, pass on its reason and fix that; don't change the source.
 - Ask which AI the person already uses, Claude or ChatGPT, and set up only that one. It uses their own plan.
 - If Claude is too old or signed out, update it (`claude update`) or have the person sign in. Don't tell them to switch to ChatGPT.
@@ -121,8 +125,16 @@ That is the first move. Finishing a whole job takes longer, depending on how man
 
 ## Privacy
 
-- When a job needs the AI, what's on your screen (the words and buttons in the window you are using, or a picture of it) is sent to your own Claude or ChatGPT, so to Anthropic or OpenAI. Simple things like "open my downloads" send nothing.
-- eve doesn't save pictures or video of your screen.
+- When a job needs the AI, your words and what's on your screen are sent to your own Claude or ChatGPT, so to Anthropic or OpenAI. Usually that is the words and buttons in the window you are using.
+- When those aren't enough, eve sends a picture. It shows **the whole screen** that window is on, with anything else that is open there. Password managers eve knows are left out. For a job in the background, it shows only the window eve is working in.
+- eve gets a head start. When you seem to have finished talking, your words and what's on your screen may already go to the AI, before eve is sure. If you carry on, it drops that and starts again, but the first part has been sent.
+- Simple things like "open my downloads" are done without the AI. A short note of what you said and what eve did goes along with your next request to the AI.
+- eve doesn't save pictures or video of your screen, unless you ask for a screenshot.
+- These are saved on your Mac:
+  - Jobs you taught it, with the button names and the words you typed. If one gets stuck, its steps go to your AI.
+  - Jobs it has done before. Your words and the button names are scrambled. App names and web addresses are not.
+  - Your last 20 video edits, with file names and any titles you added, so "undo that" works.
+- Say "forget everything you've learned" to clear both kinds of jobs. It doesn't clear the video edits or your settings.
 - While phone control is on, a picture of your screen goes to your phone over your own Wi-Fi.
 - To look for updates, eve asks GitHub once a minute whether this page has changed. It sends nothing about you.
 - Your voice is turned into words on your Mac. The sound is never sent anywhere.
@@ -130,7 +142,11 @@ That is the first move. Finishing a whole job takes longer, depending on how man
 
 ## Safety
 
-eve won't type passwords or card details, or answer "I'm not a robot". It asks before spending money or deleting something for good. It can still make mistakes, so keep an eye on it. Press Esc twice to stop it.
+eve is built not to type passwords or card numbers, or answer "I'm not a robot". It asks before spending money or deleting something for good. But if you ask it to delete one thing on a website, it may do that without asking again.
+
+In a terminal, it asks before commands that can delete, publish or change something. A few milder ones, like "git push", run without asking if you asked for them yourself.
+
+No filter catches everything. It can still make mistakes, so keep an eye on it. Press Esc twice to stop it.
 
 ## Licence
 
