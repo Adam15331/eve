@@ -9,7 +9,7 @@ enum HearTests {
             v.soon = { w, _ in begun.append(w); how.append(String(format: "start %.2f", v.hushed)) }; v.goesOn = { begun.append(""); how.append("went on") }
             v.heard = { w, _ in let b = begun.last ?? ""; how.append(String(format: "over %.2f", v.hushed)); how.append(b.isEmpty ? "none" : Ahead.same(b, w) ? "same" : "differs: " + b); got.append(w); at = Date().timeIntervalSince(t0) }; v.partial = { live = $0 }; v.problem = { got.append("PROBLEM " + $0) }
             if long { v.ears.warm(); RunLoop.main.run(until: Date().addingTimeInterval(4)); t0 = Date() }
-            v.listen(); while Date().timeIntervalSince(t0) < (long ? 8 : 11.5) { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            v.instant = { Model.quick($0)?.whole == true }; v.song = Songs.named; v.ready = { _ in how.append(String(format: "ready %.2f", v.hushed)) }; v.listen(); while Date().timeIntervalSince(t0) < (long ? 8 : 11.5) { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
             v.stop(); v.ears.close(); RunLoop.main.run(until: Date().addingTimeInterval(0.2))
             print(String(format: "HEARD %-14@ %4.1fs", ((f as NSString).lastPathComponent as NSString).deletingPathExtension as NSString, at), got, got.isEmpty && !live.isEmpty ? "(shown: \(live))" : "", long ? how.joined(separator: ", ") : "")
         }

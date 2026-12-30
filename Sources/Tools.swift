@@ -89,6 +89,8 @@ final class Tools {
     var hold: Bool { get { lock.withLock { _hold } } set { lock.withLock { _hold = newValue } } }
     /// Set only for requests Eve handles without Claude.
     @TaskLocal static var instant = false
+    /// Press and go on, without waiting to see what changes.
+    @TaskLocal static var brisk = false
     var userTalking: Bool { get { lock.withLock { _talking } } set { lock.withLock { _talking = newValue } } }
 
     /// The user's own words for this request, set by the app just before begin(). Safety's `intent:` comes from here, never from the model.
@@ -721,6 +723,7 @@ final class Tools {
             let once = to.item != nil && !right && times == 1 && Proof.acts(named), mark = "\(before.pid)|\(before.title)|\(named)"
             if once, played.request == epoch, played.mark == mark { return Done("Clicked \"\(Safety.short(named))\" already, so it wasn't pressed again.", before) }
             let still = calm; try await tap(to.point, to.item, what, count: times, right: right); hit = to.item; if once { played = (epoch, mark) }
+            if Tools.brisk { return Done("Clicked.", before) }        // the player itself says when it plays
             // On a web page the answer comes over the internet, so it gets longer to show.
             let role = to.item?.role ?? "", field = Safety.textual.contains(role), web = before.page && to.item?.page != false && !field
             // A link or button should lead somewhere, and a little patience costs far less than asking Claude again. Switches and boxes answer at once.

@@ -215,7 +215,10 @@ extension Tools {
             if !Native.asked(request, [p, to]) { try await passes(.ask("\(op == "new_folder" ? "Make the folder" : op.capitalized) “\(Safety.short((p as NSString).lastPathComponent, 40))”?")) }
             note(op == "copy" ? "Copying a file" : op == "new_folder" ? "Making a folder" : "Moving a file"); do { said = try Native.file(op, p, to) } catch let f as Fail { throw f } catch { throw Fail("The Mac didn't allow that: \(Safety.short(error.localizedDescription, 80))") }
         case "music":
-            note("Music"); said = try Songs.run(a, stop: { self.stopped }); if Tools.instant { return Done(said) }; receipt = said
+            note("Music")
+            // A song that isn't theirs is found and played here as well, whoever asked for it. Only if that fails does the AI look for itself.
+            do { said = try Songs.run(a, stop: { self.stopped }) } catch { let w = Songs.want; Songs.want = nil; guard let w, let s = w.app == "SoundCloud" ? await cloud(w) : await song(w) else { throw error }; said = s }
+            if Tools.instant { return Done(said) }; receipt = said
         case "video": said = try await video(a)
         default: throw Fail("No such tool.")
         }

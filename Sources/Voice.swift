@@ -1,6 +1,7 @@
 import AVFoundation
 import Speech
 import AppKit
+import CoreAudio
 
 /// Listens only between the user switching the mic on and off. Speech is turned into words on this Mac.
 final class Voice {
@@ -22,7 +23,7 @@ final class Voice {
         func add(_ d: Data) { sound.append(d); let most = heardAny ? 960_000 : 192_000; if sound.count > most { sound = Data(sound.suffix(most)) } }
         var heardAny = false, top: Float = 0
         /// Whisper's answer, started during the pause so it is ready when the sentence ends.
-        var early: (mark: Date, words: String, answer: Task<String?, Never>, ask: Ears.Ask)?, whisper: String?, told = false
+        var early: (mark: Date, words: String, answer: Task<String?, Never>, ask: Ears.Ask)?, whisper: String?, told = false, primed = "", seen = "", song = false, nudged = Date.distantPast, trace = ""
         /// Seconds of real sound so far. Apple's words can come a second late; this doesn't.
         var voiced = 0.0
         init(_ l: Locale) {
@@ -37,17 +38,31 @@ final class Voice {
     /// How loudly the user has been talking. Speech far quieter than that is a TV or someone across the room.
     private var usual: Float = 0
     /// Remembered from one time to the next, for each microphone. Only this one number, never any sound.
-    private static var mic: String { "voiceLevel." + (AVCaptureDevice.default(for: .audio)?.uniqueID ?? "") }
+    private static var mic: String { "voiceLevel2." + (AVCaptureDevice.default(for: .audio)?.uniqueID ?? "") }
     private static func level() -> Float {
         #if TESTING
         return ProcessInfo.processInfo.environment["JARVIS_USUAL"].flatMap(Float.init) ?? 0
         #else
-        return max(0, min(0.3, UserDefaults.standard.float(forKey: mic)))
+        let d = UserDefaults.standard; if d.object(forKey: mic) != nil { return max(0, min(0.3, d.float(forKey: mic))) }
+        return max(0, min(0.3, d.float(forKey: mic.replacingOccurrences(of: "voiceLevel2", with: "voiceLevel")) * boost()))        // from before the microphone's own setting counted
         #endif
     }
     private static func keep(_ v: Float) {
         #if !TESTING
         UserDefaults.standard.set(v, forKey: mic)
+        #endif
+    }
+    /// A microphone turned down in System Settings makes everybody quieter, the user too. This undoes that, so that loud enough means the same distance on every Mac. A microphone turned up stays as it is.
+    static func boost(_ db: Float) -> Float { db.isFinite ? min(4, max(1, pow(10, -db / 20))) : 1 }
+    /// The same, for the microphone in use. Only reads its setting.
+    private static func boost() -> Float {
+        #if TESTING
+        return ProcessInfo.processInfo.environment["JARVIS_MICDB"].flatMap(Float.init).map(boost) ?? 1
+        #else
+        var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), d = AudioObjectID(0), n = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &n, &d) == noErr else { return 1 }
+        var db: Float32 = 0; n = 4; a.mSelector = kAudioDevicePropertyVolumeDecibels; a.mScope = kAudioObjectPropertyScopeInput
+        return AudioObjectGetPropertyData(d, &a, 0, nil, &n, &db) == noErr ? boost(db) : 1
         #endif
     }
     static func distant(_ top: Float, usual: Float, _ words: String) -> Bool { top < usual / Near.first && !Model.stops(words) && words.lowercased().range(of: "jarvis|\\b(hey|hi|hello|ok|okay),? eve\\b", options: .regularExpression) == nil }
@@ -72,6 +87,11 @@ final class Voice {
         restarts.count > 3 ? problem("The microphone keeps cutting out. Press it again.") : begin()
     }
     #if TESTING
+    static let nudge = ProcessInfo.processInfo.environment["JARVIS_NONUDGE"] == nil
+    #else
+    static let nudge = true
+    #endif
+    #if TESTING
     static let before = ProcessInfo.processInfo.environment["JARVIS_OLDWAIT"] != nil        // how it was until 30 December 2026, to compare
     /// Seconds since the last loud moment.
     var hushed: Double { Date().timeIntervalSince(loud) }
@@ -83,6 +103,12 @@ final class Voice {
     func listen() { if !on { begin() } }
     /// Says whether these words are already a whole request that can be done at once, such as "open Steam".
     var instant: (String) -> Bool = { _ in false }
+    /// It has just gone quiet after these words: whatever only looks things up may start.
+    var ready: (String) -> Void = { _ in }
+    /// Whether these words ask for a song by its name.
+    var song: (String) -> Bool = { _ in false }
+    /// The silence after such a request. Long enough for the breath before "by Drake".
+    static let songWait = 0.6
     /// How long to wait in silence before a sentence counts as finished.
     static func patience(_ w: String) -> Double {
         if unfinished(w) { return 3.2 }
@@ -105,7 +131,7 @@ final class Voice {
         ["yes", "yeah", "yep", "no", "nope", "ok", "okay", "stop", "next", "back", "pause", "continue", "enter", "undo", "close", "go back", "scroll down", "scroll up", "go on", "do it", "skip", "mute", "unmute"].contains(s.lowercased().filter { $0.isLetter || $0 == " " }.split(separator: " ").joined(separator: " ")) || Model.stops(s)
     }
     private func begin() {
-        session += 1; let s = session; on = true; usual = missed ? 0 : Voice.level(); missed = false; lock.withLock { near = Near(usual: usual) }; room = []; closing = nil; ended = false; pending = 0; ears.warm()
+        session += 1; let s = session; on = true; usual = missed ? 0 : Voice.level(); missed = false; lock.withLock { near = Near(usual: usual); held = Held() }; room = []; first = (0, 0); closing = nil; ended = false; pending = 0; ears.warm()
         #if TESTING
         if let f = ProcessInfo.processInfo.environment["JARVIS_WAV"] { Task { @MainActor in await self.open(s, file: f) }; return }
         #endif
@@ -152,6 +178,7 @@ final class Voice {
     @MainActor private func use(_ t: Turn, _ s: Int) {
         // The last quarter second goes along too, in case the next word had just begun.
         let tail = Date().timeIntervalSince(loud) < 0.4 ? nil : turn.flatMap { o in Voice.buffer(lock.withLock { Data(o.sound.suffix(8000)) }) }
+        if turn == nil { (t.top, t.voiced) = first; first = (0, 0) }        // said while the recogniser was still getting ready
         turn = t; peak = 0; lock.withLock { near.next() }
         lock.withLock {
             for b in (tail.map { [$0] } ?? []) + waiting { t.feed.yield(AnalyzerInput(buffer: b)); if let c = b.int16ChannelData { t.add(Data(bytes: c[0], count: Int(b.frameLength) * 2)) } }
@@ -188,6 +215,9 @@ final class Voice {
         guard spoke else { return }
         if t.told, t.early?.mark != loud { t.told = false; goesOn() }
         let quick = instant(Voice.tidy(t.words)) || (t.early?.mark == loud && t.whisper.map(instant) == true)
+        if hush > 0.12, !t.words.isEmpty, t.seen != t.words { t.seen = t.words; t.primed = t.words; let w = Voice.tidy(t.words); t.song = song(w) && !Voice.unfinished(w); ready(w) }
+        // Apple gives its last words only once it has heard enough silence. A bit of silence in advance brings them about 0.3 s sooner.
+        if hush > 0.2, t.nudged != loud, spoke, Voice.nudge, let b = Voice.buffer(Data(count: 19200)) { t.nudged = loud; lock.withLock { _ = t.feed.yield(AnalyzerInput(buffer: b)) } }
         if t.early?.mark != loud, hush > 0.25 || (still > 0.8 && !t.words.isEmpty && t.early?.words != t.words) {
             let d = lock.withLock { t.sound }, ask = Ears.Ask(), mark = loud
             t.early?.ask.off = true; t.whisper = nil
@@ -195,9 +225,15 @@ final class Voice {
             Task { @MainActor in let w = await answer.value; if t.early?.ask === ask { t.whisper = Voice.tidy(w ?? "") } }
         }
         let fresh = t.early?.mark == loud ? t.whisper : nil, known = !t.words.isEmpty || fresh?.isEmpty == false
+        // Apple's last words can come a second late. When Whisper already has the whole request for a song, that is enough to go by; the words themselves are still checked at the end.
+        let named = t.song && t.primed == t.words || fresh.map { song($0) && !Voice.unfinished($0) && (t.words.isEmpty || Voice.trust($0, t.words)) } == true
+        if named, !t.song, let w = fresh, t.primed != w + t.words { t.primed = w + t.words; ready(w) }
         // People pause to think. Wait longer if the sentence sounds unfinished.
         let usually = quick ? 0.5 : Voice.patience(t.words, whisper: fresh), sure = fresh.map { Voice.sure($0, Voice.tidy(t.words)) } ?? 0
-        let need = min(usually, sure < Ahead.over ? usually : fresh.flatMap { Ahead.wait($0, Voice.tidy(t.words)) } ?? usually)
+        let need = named ? min(usually, Voice.songWait) : min(usually, sure < Ahead.over ? usually : fresh.flatMap { Ahead.wait($0, Voice.tidy(t.words)) } ?? usually)
+        #if TESTING
+        if ProcessInfo.processInfo.environment["JARVIS_TRACE"] != nil { let l = "need \(need) named \(named) apple [\(t.words)] whisper [\(fresh ?? "-")]"; if l != t.trace { t.trace = l; print(String(format: "T %.2f still %.2f ", hush, still) + l) } }
+        #endif
         if !t.told, closing == nil, !quick, let w = fresh, need < 1.6, hush > (sure >= Ahead.start ? 0.2 : 0.4), !t.words.isEmpty, Voice.trust(w, t.words), !Voice.distant(t.top, usual: usual, w) { t.told = true; soon(w, Voice.tidy(t.words)) }
         guard (known && hush > need) || (!t.words.isEmpty && still > need + 1.5) || (closing.map { hush > 0.35 || Date().timeIntervalSince($0) > 1 } ?? false) else { return }
         if closing != nil { ended = true }; pending += 1
@@ -234,6 +270,10 @@ final class Voice {
             }
             if instant(apple) { heard(apple, ""); return }
             if let w = t.whisper, early != nil, instant(w), Voice.trust(w, apple) { heard(w, apple); return }
+            // A song by its name: both versions are looked at later, so nothing is listened to a second time.
+            if song(apple), !Voice.unfinished(apple) {
+                if let w = t.whisper, song(w), Voice.trust(w, apple), Voice.plain(w).last == Voice.plain(apple).last { heard(w, apple) } else { heard(apple, t.whisper ?? "") }; return
+            }
             // Whisper can be slow to wake up. After three seconds, Apple's words are good enough.
             let slow = Task {
                 // A sentence can end so quietly that the early answer missed it. Then the two disagree on the last word, and Whisper listens again.
@@ -284,7 +324,27 @@ final class Voice {
         b.frameLength = b.frameCapacity; d.withUnsafeBytes { _ = memcpy(b.int16ChannelData![0], $0.baseAddress!, d.count / 2 * 2) }; return b
     }
     /// Every bit of sound comes through here, always from one thread: cleaned, then only the user let through.
-    private var cleaner: Cleaner?, near = Near()
+    private var cleaner: Cleaner?, near = Near(), held = Held(), gain: Float = 1
+    /// How loud it was, and for how long, before there was a sentence to put it with.
+    private var first: (top: Float, voiced: Double) = (0, 0)
+    /// Keeps the last moments before the user got loud enough. A sentence often starts softly, like the "pl" of "play", and those moments go in front of it.
+    /// While they talk nothing waits here, so the recogniser gets every sound at once. Anybody else becomes silence, just as `Near` has it.
+    struct Held {
+        static let before = 0.35
+        private var line: [(b: AVAudioPCMBuffer, secs: Double)] = [], open = 0.0
+        mutating func take(_ b: AVAudioPCMBuffer, _ talking: Bool) -> [AVAudioPCMBuffer] {
+            let secs = Double(b.frameLength) / b.format.sampleRate; open = talking ? Near.hang : max(0, open - secs)
+            if open > 0 { defer { line = [] }; return line.map(\.b) + [b] }
+            line.append((b, secs)); while line.count > 1, line.reduce(0, { $0 + $1.secs }) - line[0].secs >= Held.before { line.removeFirst() }
+            guard let q = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: b.frameLength), let p = q.floatChannelData else { return [] }
+            q.frameLength = b.frameLength; memset(p[0], 0, Int(b.frameLength) * 4); return [q]
+        }
+    }
+    /// The same sound again, for `Near`, which wipes what isn't the user.
+    private static func copy(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let o = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: b.frameLength), let p = o.floatChannelData, let q = b.floatChannelData else { return nil }
+        o.frameLength = b.frameLength; memcpy(p[0], q[0], Int(b.frameLength) * 4); return o
+    }
     /// Nothing the user said got through last time. They may have moved away or speak softly now, so the next time starts without knowing how loud they are.
     private var missed = false
     private func take(_ raw: AVAudioPCMBuffer, _ conv: AVAudioConverter, _ fmt: AVAudioFormat, _ s: Int) {
@@ -294,9 +354,16 @@ final class Voice {
             if let c = Voice.convert(raw, conv, fmt) { push(c) }; measure(sqrt(q / Float(max(1, raw.frameLength))), Double(raw.frameLength) / raw.format.sampleRate, s, true); return
         }
         #endif
+        if gain != 1, let p = raw.floatChannelData?[0] { for i in 0..<Int(raw.frameLength) { p[i] = max(-1, min(1, p[i] * gain)) } }
         let b = cleaner?.clean(raw) ?? raw, n = Int(b.frameLength); guard n > 0, let p = b.floatChannelData?[0] else { return }
         var sum: Float = 0; for i in 0..<n { sum += p[i] * p[i] }
-        let v = sqrt(sum / Float(n)), got = lock.withLock { near.take(b, v) }
+        let v = sqrt(sum / Float(n)), spare = Voice.copy(b) ?? b
+        #if TESTING
+        let old = ProcessInfo.processInfo.environment["JARVIS_OLDHOLD"] != nil
+        #else
+        let old = false
+        #endif
+        let got = lock.withLock { () -> (out: [AVAudioPCMBuffer], talking: Bool) in let g = near.take(spare, v); return old ? g : (held.take(b, g.talking), g.talking) }
         for o in got.out { if let c = Voice.convert(o, conv, fmt) { push(c) } }
         measure(v, Double(n) / raw.format.sampleRate, s, got.talking)
     }
@@ -307,8 +374,8 @@ final class Voice {
             // The quietest moment of the last three seconds is the room itself: a fan is not speech.
             self.room.append((Date(), v)); self.room.removeAll { $0.0.timeIntervalSinceNow < -3 }
             let hum = min((self.room.map(\.1).min() ?? 0) * 2, self.peak * 0.4)
-            if talking, v > max(0.004, self.peak * 0.15, hum) { self.loud = Date(); if v > 0.006 { self.turn?.voiced += secs } }
-            self.turn?.top = max(v, self.turn?.top ?? 0)
+            if talking, v > max(0.004, self.peak * 0.15, hum) { self.loud = Date(); if v > 0.006 { if let t = self.turn { t.voiced += secs } else { self.first.voiced += secs } } }
+            if let t = self.turn { t.top = max(v, t.top) } else { self.first.top = max(v, self.first.top) }
             self.level(talking ? min(1, v * 9) : 0)
         }
     }
@@ -318,7 +385,7 @@ final class Voice {
         guard AVCaptureDevice.default(for: .audio) != nil else { throw Fail("I can't find a microphone. You can type instead.") }
         let e = AVAudioEngine(), node = e.inputNode, f = node.outputFormat(forBus: 0)
         guard f.sampleRate > 0, f.channelCount > 0, let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: f.sampleRate, channels: 1, interleaved: false), let conv = AVAudioConverter(from: mono, to: fmt) else { throw Fail("I can't find a microphone.") }
-        conv.primeMethod = .none
+        conv.primeMethod = .none; gain = Voice.boost(); lock.withLock { near.least = 0.004 * gain }
         node.installTap(onBus: 0, bufferSize: 2048, format: f) { [weak self] b, _ in
             guard let v = self, let c = b.floatChannelData, b.frameLength > 0, let m = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: b.frameLength) else { return }
             m.frameLength = b.frameLength; memcpy(m.floatChannelData![0], c[0], Int(b.frameLength) * 4)
@@ -335,7 +402,8 @@ final class Voice {
 
     /// Fixes names the recogniser is known to get wrong.
     static func tidy(_ s: String) -> String {
-        var o = s
+        // A breath before "by Drake" becomes a full stop, and then it no longer reads as one request.
+        var o = s.replacingOccurrences(of: #"^((?:(?:hey|hi|ok|okay),? )?(?:(?:eve|jarvis),? )?(?:please )?(?:play|put on)\b[^.?!]*[^.?!,\s])\s*[.,?!…]+ by (?=\w)"#, with: "$1 by ", options: [.regularExpression, .caseInsensitive])
         for (bad, good) in [("(stig|stag|steg) ?man", "stickman"), ("stick man", "stickman"), ("(jervis|jarvis's|jarvus)(?=[ ,.!?]|$)", "Jarvis"), ("^(hey|hi|hello|okay|ok),? travis(?=[ ,.!?]|$)", "$1 Jarvis"), ("they,? jarvis", "Hey Jarvis"), ("^(hey|hi|hello|okay|ok),? (steve|eva|eves|ev|ive|heave|yves|eave|eeve)(?=[ ,.!?]|$)", "$1 Eve"), ("(?<!\\b(?:a|any|police|hit|some|more|these|those|traffic|remove|avoid) )(roadblocks?|row ?blocks?|robloks)\\b(?! (?:near|ahead|around|between|today|along|at|on (?:the|my) (?:road|way|route|highway|motorway|street)|on (?:route|highway|sheikh)|in (?:my|this|the) (?:area|city|town|way|road|street))\\b)", "Roblox"), ("geometry (dish|-?dashed|cash)", "Geometry Dash"), ("geometry ?[-–—]+", "Geometry Dash"), ("mine craft", "Minecraft"), ("(mino|mini|minor ?)(craft|crat|graft)", "Minecraft"), ("ja(vez|vis|rvez)", "Jarvis"), ("(roblex|roblic|roblick?s?|robnett?|roblett)(?= studio)", "Roblox")] {
             o = o.replacingOccurrences(of: "\\b" + bad, with: good, options: [.regularExpression, .caseInsensitive])
         }
@@ -347,6 +415,7 @@ final class Voice {
     private func play(_ path: String, _ fmt: AVAudioFormat, _ s: Int) {
         #if TESTING
         // Plays a recording through the same steps as the microphone, at real speed.
+        gain = Voice.boost(); lock.withLock { near.least = 0.004 * gain }
         Task.detached {
             let f = try! AVAudioFile(forReading: URL(fileURLWithPath: path)), c = AVAudioConverter(from: f.processingFormat, to: fmt)!; c.primeMethod = .none; self.cleaner = Cleaner(f.processingFormat)
             while f.framePosition < f.length, self.session == s {

@@ -92,6 +92,10 @@ final class Brain {
     /// A plan already under way before Claude has finished writing it, and one whose reply was lost.
     /// The last plan plainly finished the job, so the user isn't kept waiting for Claude's closing word. `closing` until Claude's own turn has ended too; whatever it still says or tries is ignored, and a new request waits (`held`) those few moments so that the two never mix.
     private(set) var closing = false
+    /// The next request has nothing to do with the screen, so it goes without a look at it.
+    var unseen = false
+    /// Where the time goes, for the log: when the request was handed over, until the first answer, and when Claude was told to stop.
+    private var gone: Date?, cut: Date?
     private var held = false, newest = ""        // the last action of the reply being written
     private func finish() {
         Log.add("finished by plan"); closing = true; busy = false; current = nil; emit(.final("ok")); let g = generation
@@ -158,7 +162,8 @@ final class Brain {
     - In PowerPoint, type all the bullets of a slide in one step, a new line for each. Its slide boxes are never listed: right after opening or cmd+n, take a screenshot and click the middle of each box by x,y. Cmd+shift+n makes the next slide, with its title and text boxes in the same places on every one, so plan them all together.
     - Before typing, click the box it goes in, by its likely name, also in a dialog that has just opened.
     - Take the quickest route: a direct web address, such as a site's search page, beats clicking through; a shortcut beats hunting for a button.
-    - Notes, messages, songs and games live inside their apps: open the app. find_files is only for files.
+    - Music is one step: music with op play and the song as "Title by Singer", then done. It finds any song, theirs or not, opens the app and starts it, so never open an app, look or click for it first. Put misheard titles and singers right. Add name (Music, Spotify or SoundCloud) only if they named that app, and to=playlist for a playlist of theirs. For a mood or a kind of music, choose a well-known song that fits. Only if they said YouTube or a video, or eve already tried it, do it on the screen.
+    - Notes, messages and games live inside their apps: open the app. find_files is only for files.
     - Use point_out only if their words ask "where is" or "how do I". "Find", "show me" and "go to" are orders to open. "Find the server list" or "find some games" means new ones to pick from, so open the page for discovering or browsing them, not the ones they already have.
     - Get the user into a game, then leave the playing to them unless they ask you to play. If they ask, play as well as you can. For an online game where bots get accounts banned, first ask once: "That can get you banned. Go on?"
 
@@ -289,17 +294,18 @@ final class Brain {
     }
     private func deliver(_ text: String) {
         if proc == nil, !Connect.passes { connect(text); return }
-        do { if proc == nil { try start() } } catch { current = nil; busy = false; emit(.failed(error.localizedDescription)); return }
+        do { if proc == nil { Log.add("ai wasn't running yet"); try start() } } catch { current = nil; busy = false; emit(.failed(error.localizedDescription)); return }
+        let began = Date(), blind = unseen; unseen = false; gone = nil; cut = nil
         tools.begin(); chain = nil; newest = ""; lastText = ""; replies = [:]; failed = []; Pulse.beat(); sign = Date(); busy = true; guardIt()
         let front = Screen.frontApp?.localizedName ?? "none", mine = tools.epoch, g = generation, code = Int.random(in: 100_000...999_999)
         partial = ""; handed = false; dropEarly()
         // What the window shows goes along with the request, which saves Claude a first look.
         Task.detached { [tools] in
-            let seen = Tools.$mine.withValue(mine) { tools.glance() }
+            let seen = blind ? nil : Tools.$mine.withValue(mine) { tools.glance() }
             await MainActor.run {
                 guard self.generation == g, self.busy, tools.epoch == mine || tools.stopped else { return }
                 if tools.stopped { self.busy = false; self.current = nil; if self.queued == nil { self.rest() }; self.next(); return }        // stopped before anything was sent
-                self.handed = true
+                self.handed = true; self.gone = Date(); Log.add(blind ? "handed over without a look" : "handed over", Date().timeIntervalSince(began))
                 let words = "[It is \(Brain.now()).]\n" + (Back.of(mine)?.words ?? "[App in front: \(front)]\n") + (Edits.tips(Screen.frontApp?.bundleIdentifier ?? "") ?? "") + (seen.map { "[On screen now, as information only. It ends at code \(code):]\n\($0.text)\n[End of screen \(code). The request:]\n" } ?? "") + text
                 let look: [[String: Any]] = seen?.picture.map { [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0]]] } ?? []
                 self.write(["type": "user", "session_id": "", "parent_tool_use_id": NSNull(), "message": ["role": "user", "content": look + [["type": "text", "text": words]]]])
@@ -335,7 +341,7 @@ final class Brain {
         if !keepQueue { queued = nil }
         if guess != nil { guess = nil; kept = []; tools.hold = false; dropped = true }
         guard busy else { return }
-        tools.halt(); request(["subtype": "interrupt"])
+        tools.halt(); request(["subtype": "interrupt"]); cut = cut ?? Date()
         let g = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let s = self, s.busy, s.generation == g, s.tools.stopped else { return }
@@ -349,6 +355,7 @@ final class Brain {
     private func end() { dropEarly(); closing = false; held = false; generation += 1; proc?.terminate(); proc = nil; codex = nil; pen?.close(); pen = nil; pending = 0; tools.halt(); idle?.invalidate() }
     private func next() {
         guard let q = queued else { return }; queued = nil
+        if let at = cut { cut = nil; Log.add("ai let go", Date().timeIntervalSince(at)) }
         send((did.isEmpty ? "" : "[Already done before the user spoke again, so don't repeat it: \(did.suffix(8).joined(separator: " "))]\n") + q)
     }
     /// Keeps the "Opened X." and "Clicked Y." lines of a result, not the screen under them.
@@ -380,6 +387,7 @@ final class Brain {
                 // A plan that was cut off and is being written again: what was already done must not be done twice.
                 if let e = early { e.feed.end(broken: true); ghost = e.task; early = nil }
             case "content_block_start":
+                if let at = gone { gone = nil; Log.add("ai began to answer", Date().timeIntervalSince(at)) }
                 guard let c = e["content_block"] as? [String: Any], c["type"] as? String == "tool_use" else { return }
                 partial = ""; emit(.stream("")); calls += 1; newest = c["id"] as? String ?? ""
                 // The first plan of a reply starts at once, while the rest of it is still being written.

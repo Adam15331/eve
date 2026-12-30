@@ -157,11 +157,13 @@ final class Model: ObservableObject {
         voice.partial = { p in
             self.hearing = true; MenuBook.shared.refresh(); self.warmBrain()
             // Work pauses while the user adds something, but a TV talking on and on can't hold it up.
-            if self.talkOff == nil { self.tools.userTalking = true; self.talkOff = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.tools.userTalking = false } }
+            // Words of the song that is on are nobody's request, and pressing Play can't cut anyone off.
+            if self.talkOff == nil, !self.onlyMusic, !Songs.lyrics(p, answering: self.askedBack) { self.tools.userTalking = true; self.talkOff = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.tools.userTalking = false } }
             // "Stop" works the moment it is said.
-            if self.busy, Model.stops(p) { self.stop() }
+            if self.busy || self.tune != nil, Model.stops(p) { self.stop() }
         }
         voice.instant = { self.teach.brisk($0) || !self.brain.taken && self.question == nil && Model.quick($0)?.whole == true }
+        voice.ready = { if !self.locked, self.question == nil, !Songs.lyrics($0, answering: self.askedBack) { Songs.Early.begin($0, page: !self.busy && !self.brain.taken) } }; voice.song = { self.question == nil && Songs.named($0) }
         voice.nothing = { self.quiet() }
         voice.working = { self.busy }
         voice.heard = { s, other in
@@ -180,11 +182,14 @@ final class Model: ObservableObject {
             }
             if Songs.lyrics(s, answering: self.askedBack) { Log.add("ignored a song"); return }
             var all = s
+            if let u = self.tune, s.split(separator: " ").count > 1, Songs.fit(s, u.words) == 1 { Log.add("same request again"); return }
             if self.busy {
                 // Said again because it took a while. Starting over would only take longer.
                 if Songs.fit(s, self.last) == 1, s.split(separator: " ").count > 1 { Log.add("same request again"); return }
                 // Still the same request, after a breath, or one that is still waiting its turn.
-                if self.brain.taken, !self.brain.acted || self.tools.stopped { all = (self.last + " " + s).trimmingCharacters(in: .whitespaces) }
+                // A song is a request of its own, and needn't wait for the one before.
+                if self.brain.taken, Model.apart(s, other, after: self.last) { Log.add("music on its own") }
+                else if self.brain.taken, !self.brain.acted || self.tools.stopped { all = (self.last + " " + s).trimmingCharacters(in: .whitespaces) }
                 else if w.split(separator: " ").count < 3, Model.quick(s) == nil, !Voice.command(s), !w.hasPrefix("scroll"), !Model.commands(s), !Intent.refuses(s), !Memory.complains(s), !["no", "wait", "actually", "jarvis", "hey jarvis", "eve", "hey eve", "instead"].contains(where: { w.hasPrefix($0) }) { Log.add("ignored stray words"); return }     // stray words don't interrupt work
             }
             self.submit(all, other: other, spoken: true)
@@ -357,13 +362,13 @@ final class Model: ObservableObject {
     /// "Stop", out loud. It always shows that it was heard, and saying it again with nothing left to stop turns eve off.
     /// `clear`: the word itself was heard. Only that can turn eve off, never a word that merely sounds like it.
     func halted(clear: Bool = true) {
-        let going = busy || question != nil || tools.back != nil || Date().timeIntervalSince(stoppedAt) < 4 && !last.isEmpty, again = clear && Date().timeIntervalSince(saidStop) < 15
+        let going = busy || tune != nil || question != nil || tools.back != nil || Date().timeIntervalSince(stoppedAt) < 4 && !last.isEmpty, again = clear && Date().timeIntervalSince(saidStop) < 15
         if clear { saidStop = Date() }; Log.add("stop heard")
         if going { stop(); say("Stopped"); return }
         stop(); if again { off() } else { say("Stopped") }
     }
     /// There is something to stop, or there was a moment ago: "stop" works as soon as it is half heard, and the rest of the word comes after.
-    private var going: Bool { busy || question != nil || tools.back != nil || Date().timeIntervalSince(cutAt) < 4 }
+    private var going: Bool { busy || tune != nil || question != nil || tools.back != nil || Date().timeIntervalSince(cutAt) < 4 }
     /// When something was last really stopped.
     private var cutAt = Date.distantPast
     enum Halt { case no, soft, clear }
@@ -553,28 +558,33 @@ final class Model: ObservableObject {
         }
     }
     private var fast = 0, fastEpoch = -1
+    /// How many of those are a song being looked for, so that the next song can take its place.
+    private var tunes = 0
+    private var onlyMusic: Bool { fast > 0 && tunes == fast && fastEpoch == tools.epoch && !brain.taken }
     private func now(_ q: Quick, _ asked: String) {
         #if TESTING
         log("fast: \(q)")
         #endif
         if case .answer(let k) = q { let a = Direct.answer(k); brain.news = String((brain.news + "[A moment ago the user asked \"\(asked)\" and eve answered \"\(a)\"]\n").suffix(900)); Log.add("fast done", 0); tell(a, answer: true); return }
         // "Open Steam", "open Chrome": the second must not cancel the first.
-        if fast == 0 || tools.stopped || tools.epoch != fastEpoch || Back.of(tools.epoch) !== tools.back { tools.begin(); fast = 0; fastEpoch = tools.epoch }
-        fast += 1; busy = true; startPulse(); let mine = tools.epoch, started = Date(), words = sent
+        // A second song does take the place of the first. Otherwise that one would still start, seconds later, over the one they want.
+        let ends = Model.replaces(q); if ends { tune?.off = true; tune = nil; if onlyMusic { Log.add("music replaced") } }
+        if fast == 0 || ends && onlyMusic || tools.stopped || tools.epoch != fastEpoch || Back.of(tools.epoch) !== tools.back { tools.begin(); fast = 0; tunes = 0; fastEpoch = tools.epoch }
+        fast += 1; if Model.song(q) { tunes += 1 }; busy = true; startPulse(); let mine = tools.epoch, started = Date(), words = sent
         if case .several(let all) = q {
             let jobs = all.map(plan); step = jobs[0].step
             Task { @MainActor in
-                var done: [String] = [], bad = false
+                var done: [String] = [], bad = false, why = ""
                 for j in jobs {
                     guard self.tools.epoch == mine, !self.tools.stopped else { return }
                     self.step = j.step
                     let r = await Tools.$mine.withValue(mine) { await Tools.$instant.withValue(true) { await self.tools.run(j.tool, j.args) } }
-                    if r["isError"] as? Bool == true { bad = true; break }; done.append(j.did)
+                    if r["isError"] as? Bool == true { bad = true; if j.tool == "music" { why = Model.tried(j.args, ((r["content"] as? [[String: Any]])?.first?["text"] as? String) ?? "") }; break }; done.append(j.did)
                 }
                 guard self.tools.epoch == mine, !self.tools.stopped else { return }
                 self.fast -= 1; if self.fast == 0 { self.busy = false }; Log.add(bad ? "fast failed" : "fast done", Date().timeIntervalSince(started))
                 let so = done.joined(separator: ", then ")
-                if bad { self.brain.send(words + (so.isEmpty ? "" : "\n[Already done for that, so don't repeat it: \(so).]")) }
+                if bad { self.brain.send(words + (so.isEmpty ? "" : "\n[Already done for that, so don't repeat it: \(so).]") + why) }
                 else { self.brain.news = String((self.brain.news + "[A moment ago the user said \"\(asked)\" and eve \(so).]\n").suffix(900)) }
             }
             return
@@ -600,23 +610,28 @@ final class Model: ObservableObject {
     }
     private func run(_ q: Quick, _ tool: String, _ args: [String: Any], _ did: String, _ asked: String, _ words: String, _ mine: Int, _ started: Date) {
         // Claude hears about it even if the next request comes before this one has finished.
-        let line = "[A moment ago the user said \"\(asked)\" and eve \(did).]\n"; brain.news = String((brain.news + line).suffix(900))
+        let line = "[A moment ago the user said \"\(asked)\" and eve \(did).]\n", song = Model.song(q); brain.news = String((brain.news + line).suffix(900))
         Task { @MainActor in
             // Command-[ means something else in a text box, and leaving the page could lose what was typed.
             let typing = q == .back ? await Task.detached { AX.focused().map { Safety.textual.contains(AX.str($0, kAXRoleAttribute)) } ?? false }.value : false
             let r = typing ? ["isError": true] : await Tools.$mine.withValue(mine) { await Tools.$instant.withValue(true) { await self.tools.run(tool, args) } }
-            guard self.tools.epoch == mine else { return }
-            let bad = r["isError"] as? Bool == true; self.fast -= 1; if self.fast == 0 { self.busy = false }; Log.add(bad ? "fast failed" : "fast done", Date().timeIntervalSince(started))
+            guard self.tools.epoch == mine else { if song { self.brain.news = self.brain.news.replacingOccurrences(of: line, with: "") }; return }        // another song came first
+            let bad = r["isError"] as? Bool == true; self.fast -= 1; if song { self.tunes -= 1 }; if self.fast == 0 { self.busy = false }; Log.add(bad ? "fast failed" : "fast done", Date().timeIntervalSince(started))
             let why = ((r["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
             if let b = self.tools.back { if self.handsOver(b) { self.brain.news = self.brain.news.replacingOccurrences(of: line, with: ""); return }; if !bad { self.tell(did.prefix(1).uppercased() + did.dropFirst().replacingOccurrences(of: " in the browser", with: "") + " in the background."); return } }
             if tool == "snap" || tool == "music", !bad { self.tell(why) }
             guard bad, !why.contains("said no"), !why.contains("pressed Stop") else { return }; self.brain.news = self.brain.news.replacingOccurrences(of: line, with: "")
             if tool != "open_app", tool != "open_url", !["new_document", "volume", "glow", "snap", "quit_app", "open_place", "appearance", "music"].contains(tool), !Screen.trusted { return }        // the permission note is up, and repeats this once it is on
-            // The Mac was told not to let eve near the music app. An AI can't change that, so the user hears what is wrong.
-            if tool == "music", let app = Songs.locked(why) { self.tell("I'm not allowed to use \(app) yet. Turn it on for eve in System Settings.", stay: true, button: .init(name: "Open Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!) }); return }
-            if tool == "music", AI.now.program == nil { self.tell(why.components(separatedBy: ". ").first.map { $0.hasSuffix(".") ? $0 : $0 + "." } ?? why, stay: true); return }
-            self.brain.send(tool == "music" ? words + "\n[eve tried this directly first: \(why)]" : words)
+            if tool == "music", self.barred(why) { return }
+            self.brain.send(tool == "music" ? words + Model.tried(args, why) : words)
         }
+    }
+    /// What stands in the way of the music and no AI can change: the user hears it instead.
+    private func barred(_ why: String) -> Bool {
+        // The Mac was told not to let eve near the music app.
+        if let app = Songs.locked(why) { tell("I'm not allowed to use \(app) yet. Turn it on for eve in System Settings.", stay: true, button: .init(name: "Open Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!) }); return true }
+        if AI.now.program == nil { tell(why.components(separatedBy: ". ").first.map { $0.hasSuffix(".") ? $0 : $0 + "." } ?? why, stay: true); return true }
+        return false
     }
     /// Where what was learned is kept.
     static var learned: [URL] {
@@ -631,25 +646,129 @@ final class Model: ObservableObject {
     func warm() { Model.learnApps(); MenuBook.shared.refresh(); Been.shared.refresh(); warmBrain() }
     /// Starts Claude as soon as the user begins to talk or type, so it is ready when they finish.
     private func warmBrain() { if !needSignIn, !locked { brain.warm() } }
+    // MARK: Music while Claude is busy
+    /// A song on its way beside Claude's own job. `off`: something newer, or Stop, has ended it.
+    private final class Tune: @unchecked Sendable {
+        let words: String; private let lock = NSLock(); private var _off = false; init(_ w: String) { words = w }
+        var off: Bool { get { lock.withLock { _off } } set { lock.withLock { _off = newValue } } }
+    }
+    private var tune: Tune?
+    /// Claude's job is just the last request. Otherwise something else hangs on it, and a new song may not end it.
+    private var onItsOwn = true
+    /// What to tell Claude about a try that has already failed, so that it carries on from there. Set just before `submit`.
+    private var tried = ""
+    #if TESTING
+    static var finder: ((SongWant) -> String?)?
+    #endif
+    private func look(_ w: SongWant) async -> String? {
+        #if TESTING
+        if let f = Model.finder { return f(w) }
+        #endif
+        return await tools.song(w)
+    }
+    /// Asks the music app directly. Claude's own job goes on, unless that was to play something else.
+    private func beside(_ a: [String: String], _ t: String, other: String, spoken: Bool) {
+        let me = Tune(t), began = Date(), was = stoppedAt, args: [String: Any] = a.merging(["beside": "yes"]) { $1 }
+        if Model.replaces(a) {
+            tune?.off = true; tune = nil
+            if brain.taken, onItsOwn, Model.sings(last) || t.hasPrefix(last + " ") {        // or Claude would start the old one over it
+                Log.add("music replaced"); brain.stop(); learning = nil; last = ""; tools.request = ""; settled = ""; half = false; ticket += 1
+            }
+        }
+        if !["pause", "stop", "what"].contains(a["op"] ?? "play") { tune = me }        // whatever starts sound can be stopped
+        Task { @MainActor in
+            defer { if self.tune === me { self.tune = nil } }
+            func over() -> Bool { me.off || self.stoppedAt != was || self.locked }
+            let r = await Task.detached { () -> (said: String?, why: String, want: SongWant?) in
+                do { return (try Songs.run(args, stop: { me.off }), "", nil) } catch { let w = Songs.want; Songs.want = nil; return (nil, error.localizedDescription, w) }
+            }.value
+            guard !over() else { return }
+            if let s = r.said { Log.add("music beside", Date().timeIntervalSince(began)); self.told(t, s); self.tell(s); return }
+            if self.barred(r.why) { return }
+            guard let w = r.want else { self.handOn(t, other, spoken, Model.tried(args, r.why)); return }
+            // It has to be pressed in the app, and that takes the screen. An answer Claude is just giving is nearly over, so that comes first.
+            let end = Date().addingTimeInterval(1.5)
+            while self.brain.taken, self.tools.stopped || !self.brain.acted, Date() < end, !over() { try? await Task.sleep(nanoseconds: 15_000_000) }
+            guard !over() else { return }
+            guard !self.busy, !self.brain.taken, self.question == nil, self.tools.back == nil else {
+                self.handOn(t, other, spoken, "\n[It isn't in their own songs. One music step with the song and singer finds it and plays it.]"); return
+            }
+            Log.add("music after the ai", Date().timeIntervalSince(began)); self.find(w, args, t, other, spoken, r.why)
+        }
+    }
+    /// The rest of a song request once the screen is free: nothing is looked up again.
+    private func find(_ w: SongWant, _ a: [String: Any], _ t: String, _ other: String, _ spoken: Bool, _ why: String) {
+        tools.begin(); fast = 1; tunes = 1; fastEpoch = tools.epoch; ticket += 1; retried = false; last = t; busy = true; step = "Starting your music"; startPulse()
+        (tools.request, settled) = asks.hear(t, working: false, joined: false, answering: false, more: false, fresh: true)
+        let mine = tools.epoch, seen = note
+        #if !TESTING
+        if w.app == "Music", let u = URL(string: w.url) { NSWorkspace.shared.open(u) }        // the others are opened by `song`
+        #endif
+        Task { @MainActor in
+            let s = await Tools.$mine.withValue(mine) { await Tools.$instant.withValue(true) { await self.look(w) } }
+            guard self.tools.epoch == mine else { return }
+            self.fast -= 1; self.tunes -= 1; if self.fast == 0 { self.busy = false }
+            guard let s else { self.handOn(t, other, spoken, Model.tried(a, why)); return }
+            // Claude's answer stays up to be read.
+            self.told(t, s); if seen != nil, self.note == seen { self.say(s) } else { self.tell(s) }
+        }
+    }
+    private func told(_ t: String, _ s: String) { brain.news = String((brain.news + "[A moment ago the user said \"\(t)\" and eve did it: \(s)]\n").suffix(900)) }
+    private func handOn(_ t: String, _ other: String, _ spoken: Bool, _ hint: String) { tried = hint; submit(t, other: other, spoken: spoken); tried = "" }
+    /// The music request in these words, by either listener.
+    static func music(_ s: String, _ other: String = "") -> [String: String]? { if case .act("music", let a, _, _, _)? = quick(s) ?? Songs.second(other, first: s) { return a }; return nil }
+    /// Whether it puts an end to a song that is still on its way. "Next song" doesn't: the two add up.
+    static func replaces(_ a: [String: String]) -> Bool { ["play", "shuffle", "pause", "stop"].contains(a["op"] ?? "play") }
+    static func replaces(_ q: Quick) -> Bool { if case .act("music", let a, _, _, _) = q { return replaces(a) }; return false }
+    static func song(_ q: Quick) -> Bool { if case .act("music", let a, _, _, _) = q { return replaces(a) && a["text"] != nil }; return false }
+    private static func has(_ p: String, _ s: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+    private static let places = #"\b(?:you ?tube|videos?|movies?|games?|roblox|tik ?tok|netflix|twitch|websites?|pages?|tabs?|browser|chrome|safari|firefox)\b"#
+    /// The user broke in with music: a request of its own, not the end of the sentence before. "Open YouTube" and then "play Hello" is one request, and means there.
+    static func apart(_ s: String, _ other: String, after last: String) -> Bool {
+        guard let a = music(s, other) else { return false }; if last.isEmpty { return true }
+        return !Voice.unfinished(last) && (a["text"] == nil || a["name"] != nil || !has(places, last))
+    }
+    /// All that was asked for is to play some music.
+    static func sings(_ s: String) -> Bool {
+        let t = Direct.trim(s); guard !has(places, t), !has(#"\b(?:then|and(?! (?:the|his|her|their|a|friends)\b))\b"#, t) else { return false }
+        return music(t) != nil || has(#"^(?:play|put on|throw on|start playing|listen to|shuffle|queue|blast|(?:i want to|i wanna|let me) (?:hear|listen to))\b"#, t) && has(#"\b(?:songs?|music|tracks?|tunes?|albums?|playlists?|spotify|sound ?cloud|by \w+)\b"#, t)
+    }
+    /// Music that has nothing to do with the screen, so Claude needn't be shown it first.
+    static func unseen(_ s: String, front: String) -> Bool {
+        sings(s) && !Songs.players.values.contains(front) && (!Safety.isBrowser(front) || has(#"\b(?:spotify|apple music|sound ?cloud)\b"#, s))
+            && !has(#"\b(?:this|that|these|those|it|here|one|ones|first|second|third|last|next|top|same|screen|page|button|link)\b"#, s)
+    }
+    /// What Claude hears about a try at music that failed.
+    static func tried(_ a: [String: Any], _ why: String) -> String {
+        "\n[eve tried this directly first: \(why)" + (a["text"] != nil && a["to"] == nil ? " Pressing play there didn't surely work either. Start from the screen, and don't give a music step for this song again. If it is already playing, just say ok." : "") + "]"
+    }
+
     func submit(_ s: String, other: String = "", spoken: Bool = false) {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !locked else { return }
         if !teach.watching, let two = Timers.split(t) { let s = Timers.shared.act(two.key); submit(two.rest, spoken: spoken); tools.receipt = s; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if self.note == nil { self.tell(s) } }; return }
         setup.stepAside(); if teach.take(t, spoken: spoken) { brain.drop(); text = ""; quiet(); return }
-        if Model.stops(t) || busy && Model.cancels(t) { let on = busy || question != nil || tools.back != nil; stop(); text = ""; quiet(); if !on { say("Nothing to stop") }; return }
+        if Model.stops(t) || busy && Model.cancels(t) { let on = busy || tune != nil || question != nil || tools.back != nil; stop(); text = ""; quiet(); if !on { say("Nothing to stop") }; return }
         if Model.clears(t) { brain.drop(); clearNote(); clearMarks(); text = ""; quiet(); return }
         if Memory.wipes(t) { brain.drop(); Memory.shared.wipe(); repeated = nil; text = ""; quiet(); tell(Model.wiped(Model.learned)); return }
         // Told it was wrong: that job is never repeated that way again.
         if let r = repeated, Date().timeIntervalSince(r.at) < 90, Memory.complains(t) { Memory.shared.forget(r.job); repeated = nil }
         if aside(t) { text = ""; quiet(); return }        // a job in the background goes on
+        // Music needs nothing from the screen. It doesn't wait for the AI to finish talking, and the AI's own job goes on.
+        if brain.taken, !leading, !replaying, tried.isEmpty, question == nil, tools.back == nil, let a = Model.music(t, !last.isEmpty && t.hasPrefix(last + " ") ? "" : other) {        // joined to the words before, only the whole counts
+            Log.add(spoken ? "asked by voice" : "asked by typing"); text = ""; if !spoken { quiet() }; beside(a, t, other: other, spoken: spoken); return
+        }
+        let failed = tried; tried = ""; brain.unseen = false
         let led = leading; leading = false
         // Said while a job was being repeated: Claude takes both from here.
         let wasBusy = busy, cut = replaying, sofar = cut ? partly() : ""; if cut { tools.halt(); endReplay() }
-        let quick = brain.taken || led || cut ? nil : Back.words(t).map(Back.quick) ?? Model.quick(t), more = wasBusy && !last.isEmpty && t.hasPrefix(last + " ")
+        var quick: Quick? = brain.taken || led || cut || !failed.isEmpty ? nil : Back.words(t).map(Back.quick) ?? Model.quick(t), more = wasBusy && !last.isEmpty && t.hasPrefix(last + " ")
+        if quick == nil, failed.isEmpty, !brain.taken, !led, !cut, Back.words(t) == nil { quick = Songs.second(other, first: t) }
         // Said on top of something still being done, or still waiting its turn: neither may be lost.
         let working = (brain.taken || cut) && !last.isEmpty && !more, waiting = led && !more || working && (tools.stopped || !brain.handed), before = cut ? sent + "\n" + sofar : waiting ? sent + "\n" : ""
         let changed = ["no", "don", "not", "stop", "wait", "cancel", "instead", "actually", "never"].contains(Model.core(t).first ?? "")
         // The safety rules read this: only what the user said, with the earlier requests this one belongs to. Stop empties it.
         let gap = Date().timeIntervalSince(spokeAt), side = Back.choose(t, was: tools.back, going: working, follows: gap < 600 && Model.followsOn(t, answering: askedBack)); tools.back = side.back
+        onItsOwn = !working && !waiting && !more && !(half && gap < 20)
         let joined = !side.note.isEmpty || (half && gap < 20) || (working && !changed) || Model.followsOn(t, answering: askedBack)
         (tools.request, settled) = asks.hear(side.words, working: working || (half && gap < 20), joined: joined, answering: askedBack && Model.followsOn(t, answering: true), more: more, fresh: tools.request.isEmpty)
         half = false; askedBack = false; spokeAt = Date(); ticket += 1; retried = false; bySpeech = spoken; hint = nil; typedAsk = spoken ? nil : t
@@ -657,7 +776,7 @@ final class Model: ObservableObject {
         Log.add(spoken ? "asked by voice" : "asked by typing"); Pulse.start()
         let two = other.isEmpty || other == t ? "" : " A second listener heard: \"\(other)\". Use both to work out what they meant."
         sent = before + (spoken ? "\(t)\n[Spoken.\(two)]" : t) + (working && !waiting ? "\n[Said while you were still working on the request before. If this adds to it, finish both.]" : "")
-        sent += side.note; learning = nil
+        sent += failed + side.note; learning = nil
         if let j = teach.wants(Back.words(t) ?? t, other) { if tools.back == nil, !brain.taken, !led, !cut { brain.drop(); follow(j.job, from: j.next, t); return }; sent += "\n" + Taught.told(j.job, from: j.next); if Intent(t).clear { tools.request += "\nask me first" } }
         if let quick { brain.drop(); now(quick, t); return }
         let single = !working && !joined && !led && !cut && !brain.taken && !(brain.busy && tools.stopped) && !needSignIn && Screen.trusted && tools.back == nil
@@ -667,7 +786,10 @@ final class Model: ObservableObject {
         if needSignIn { brain.drop(); held = (alone, Date()); askSignIn(alone); if !signingIn { checkSignIn() }; return }
         if Net.offline { Log.add("offline"); if brain.taken { brain.stop() }; tell(Why.offline.text); return }
         if busy { step = "Got it" }
-        guard !brain.taken, tools.back == nil, let a = Model.lead(t) else { if !brain.adopt(t) { brain.send(sent) } else { Log.add("head start used") }; return }
+        // Only that it happened, never the words.
+        if ["play", "music", "song", "spotify", "soundcloud"].contains(where: { t.lowercased().contains($0) }) { if brain.taken { Log.add("music went to the busy ai") } else { Log.add("music went to the ai") } } else if spoken { Log.add("no music word in it") }
+        brain.unseen = single && failed.isEmpty && Model.unseen(t, front: Screen.frontApp?.bundleIdentifier ?? "")
+        guard !brain.taken, tools.back == nil, let a = Model.lead(t) else { if !brain.adopt(t) { brain.send(sent) } else { brain.unseen = false; Log.add("head start used") }; return }
         // The app starts opening now. If it is quick, Claude gets to see it straight away.
         let mine = ticket, words = sent + "\n[\(a) is already being opened. Do the rest, starting with open_app \(a), which waits until it is ready.]"
         brain.drop(); leading = true; busy = true; step = "Opening \(a)"; startPulse(); Log.add("opened early")
@@ -692,8 +814,8 @@ final class Model: ObservableObject {
     /// Closes a note and gives up on whatever it was waiting for.
     func dismiss() { Model.forget(); watch?.invalidate(); clearNote() }
     func stop() {
-        if busy || question != nil || tools.back != nil { cutAt = Date() }
-        teach.halt()
+        if busy || tune != nil || question != nil || tools.back != nil { cutAt = Date() }
+        teach.halt(); tune?.off = true; tune = nil
         if let r = repeated, replaying || Date().timeIntervalSince(r.at) < 5 { Memory.shared.forget(r.job); repeated = nil }; if replaying { tools.halt(); endReplay(); Log.add("stop"); step = "Stopping"; say("Stopped") }; learning = nil
         tools.back = nil; leading = false; Model.forget(); last = ""; held = nil; tools.request = ""; settled = ""; half = false; askedBack = false; ticket += 1; stoppedAt = Date(); if watch?.isValid == true { watch?.invalidate(); clearNote() }
         decide(false); clearMarks(); if busy { Log.add("stop"); step = "Stopping"; say("Stopped") }; clearNote()

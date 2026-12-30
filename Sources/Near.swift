@@ -33,6 +33,8 @@ struct Near {
     var usual: Float = 0
     /// Until the user has been heard once since the microphone went on, they get more room: they may sit further away than last time.
     var sure = false
+    /// The faintest sound that counts before anybody is known. Higher when the microphone's sound is made louder, or a TV across the room would do.
+    var least: Float = 0.004
     #if TESTING
     static let near: Float = ProcessInfo.processInfo.environment["JARVIS_NEAR"].flatMap(Float.init) ?? 4, first: Float = ProcessInfo.processInfo.environment["JARVIS_FIRST"].flatMap(Float.init) ?? 5
     #else
@@ -43,7 +45,7 @@ struct Near {
     private(set) var others = 0.0
     private var line: [(b: AVAudioPCMBuffer, v: Float, secs: Double)] = [], top: Float = 0, open = 0.0
     init(usual: Float = 0) { self.usual = usual }
-    private func reaches(_ v: Float) -> Bool { let r = max(sure ? usual : usual * Near.near / Near.first, top); return v >= max(0.004, r / Near.near) }
+    private func reaches(_ v: Float) -> Bool { let r = max(sure ? usual : usual * Near.near / Near.first, top); return v >= max(usual > 0 ? 0.004 : least, r / Near.near) }
     /// A new sentence: how loud the last one was no longer counts.
     mutating func next() { top = 0 }
     /// Gives back the sound that is ready, and whether what has just come in is the user talking.

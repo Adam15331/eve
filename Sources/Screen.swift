@@ -526,7 +526,9 @@ final class Screen {
             if f.role == "AXWebArea" { page = true; if !l.page { l.page = true; l.loading = AX.get(s.e, "AXLoaded") as? Bool == false } }
             let big = f.frame.map { $0.width > 2 && $0.height > 2 } ?? false, seen = f.frame.map { $0.intersection(clip) } ?? .null
             let away = big && (seen.isNull || seen.width < 2 || seen.height < 2)
-            if away, !all { continue }          // scrolled out of sight, with everything in it
+            // Music gives the list of a record's songs the size and place of its first line. With that out of sight, all the others would seem to be too.
+            let wrong = f.role == "AXList" && l.bundle == "com.apple.Music"
+            if away, !all, !wrong { continue }          // scrolled out of sight, with everything in it
             // A spinner. One that shows how far along it is, like a song's progress bar, isn't a wait.
             if big, f.role == "AXBusyIndicator" || (f.role == "AXProgressIndicator" && f.number == nil && f.value.isEmpty) || f.role == "AXStaticText" && Look.waits(f.label) { l.busy = true }
             if big, !away, ["AXWindow", "AXScrollArea", "AXWebArea", "AXSheet"].contains(f.role) { clip = seen }

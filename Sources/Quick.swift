@@ -114,7 +114,7 @@ enum Direct {
         if let m = take(quit, t), let a = known[Model.plain(m[1])], a != "Finder", !hasPart(t, m[1], front) { return .act("quit_app", ["name": a], "Closing \(a)", "closed \(a)") }
         if ["what time is it", "what's the time", "what is the time", "tell me the time"].contains(t) { return .answer("time") }
         if ["what day is it", "what's the date", "what is the date", "what's today's date", "what day is it today", "what is today's date", "what's the date today"].contains(t) { return .answer("date") }
-        if let m = Songs.read(raw, known: known, front: front), !hits(more, raw) || m["look"] != nil || m["text"] == nil {
+        if let m = Songs.read(raw, known: known, front: front), !hits(more, Songs.tidy(raw)) || m["look"] != nil || m["text"] == nil {
             let o = m["op"] ?? "", go = o == "play" || o == "shuffle"
             return .act("music", m, go ? "Starting your music" : "Working", ["pause": "paused the music", "next": "skipped the song", "previous": "went back a song", "again": "started the song again", "what": "said what is playing", "resume": "carried on with the music"][o] ?? "played " + (m["text"] ?? "music"), open: go)
         }
