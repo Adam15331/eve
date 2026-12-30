@@ -571,7 +571,7 @@ extension Model {
         guard busy, brain.taken, let b = tools.back, !b.needed, Back.words(t) == nil, let q = Model.quick(t) else { return false }
         switch q {
         case .app(let a): Tools.launch(a) { _ in }; brain.news += "[Meanwhile the user said \"\(t)\" and eve opened \(a) in front.]\n"; return true
-        case .act(let tool, _, _, let did, _) where ["volume", "open_place"].contains(tool):
+        case .act(let tool, _, _, let did, _) where ["volume", "open_place", "music"].contains(tool):
             let args = plan(q).args; Task { _ = await Tools.$instant.withValue(true) { await self.tools.run(tool, args) } }
             brain.news += "[Meanwhile the user said \"\(t)\" and eve \(did).]\n"; return true
         default: return false

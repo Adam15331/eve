@@ -176,8 +176,11 @@ final class Model: ObservableObject {
                 if ["no", "nope", "no thanks", "no thank you", "don't", "do not"].contains(w.trimmingCharacters(in: .punctuationCharacters)) { self.decide(false) } else { self.step = "Press Yes or No" }
                 return
             }
+            if Songs.lyrics(s, answering: self.askedBack) { Log.add("ignored a song"); return }
             var all = s
             if self.busy {
+                // Said again because it took a while. Starting over would only take longer.
+                if Songs.fit(s, self.last) == 1, s.split(separator: " ").count > 1 { Log.add("same request again"); return }
                 // Still the same request, after a breath, or one that is still waiting its turn.
                 if self.brain.taken, !self.brain.acted || self.tools.stopped { all = (self.last + " " + s).trimmingCharacters(in: .whitespaces) }
                 else if w.split(separator: " ").count < 3, Model.quick(s) == nil, !Voice.command(s), !w.hasPrefix("scroll"), !Model.commands(s), !Intent.refuses(s), !Memory.complains(s), !["no", "wait", "actually", "jarvis", "hey jarvis", "eve", "hey eve", "instead"].contains(where: { w.hasPrefix($0) }) { Log.add("ignored stray words"); return }     // stray words don't interrupt work
@@ -190,7 +193,7 @@ final class Model: ObservableObject {
             if ProcessInfo.processInfo.environment["JARVIS_NOSOON"] != nil { return }
             log("head start: " + w)
             #endif
-            if self.teach.takes(w) || self.teach.takes(other) { return }
+            if self.teach.takes(w) || self.teach.takes(other) || Songs.lyrics(w, answering: self.askedBack) { return }
             guard Back.words(w) == nil, self.tools.back.map({ !$0.needed && !Model.followsOn(w, answering: self.askedBack) }) ?? true else { return }
             guard !self.busy, !self.brain.busy, self.question == nil, !self.needSignIn, !self.locked, !Net.offline, self.watch?.isValid != true,
                   !Model.stops(w), !Model.clears(w), !Voice.command(w), Model.quick(w) == nil, Model.quick(other) == nil, Model.lead(w) == nil, Memory.shared.recall(w, front: Memory.front) == nil else { return }
@@ -203,7 +206,7 @@ final class Model: ObservableObject {
             if $0 { self.refocus() }; if !$0 { self.level = 0; self.quiet() } }
         voice.level = { self.level = $0 }
         voice.problem = { self.setup.stepAside(); self.tell($0, button: $0.contains("microphone switched on") ? .init(name: "Open Settings") { Permissions.openPane("Microphone") } : nil) }
-        Net.start(); checkSignIn()
+        Songs.follow(); Net.start(); checkSignIn()
     }
     private func quiet() { talkOff?.invalidate(); talkOff = nil; hearing = false; tools.userTalking = false }
 
@@ -570,7 +573,7 @@ final class Model: ObservableObject {
         switch q {
         case .app(let a): tool = "open_app"; args = ["name": a, "look": false]; step = "Opening \(a)"; did = "opened \(a)"
         case .answer, .several: return ("", [:], "", "")
-        case .act(let t, let a, let s, let d, _): tool = t; args = a.mapValues { (v: String) -> Any in if v == "no" { return false }; if v == "yes" { return true }; return Double(v) ?? v }; step = s; did = d
+        case .act(let t, let a, let s, let d, _): tool = t; args = t == "music" ? a : a.mapValues { (v: String) -> Any in if v == "no" { return false }; if v == "yes" { return true }; return Double(v) ?? v }; step = s; did = d
         case .fresh(let a): tool = "new_document"; args = ["name": a]; step = "Opening \(a)"; did = "opened a new document in \(a)"
         case .site(let n, let u): tool = "open_url"; args = ["url": u, "look": false]; step = "Opening \(n)"; did = "opened \(n) in the browser"
         case .scroll(let d):
@@ -592,10 +595,10 @@ final class Model: ObservableObject {
             let bad = r["isError"] as? Bool == true; self.fast -= 1; if self.fast == 0 { self.busy = false }; Log.add(bad ? "fast failed" : "fast done", Date().timeIntervalSince(started))
             let why = ((r["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
             if let b = self.tools.back { if self.handsOver(b) { self.brain.news = self.brain.news.replacingOccurrences(of: line, with: ""); return }; if !bad { self.tell(did.prefix(1).uppercased() + did.dropFirst().replacingOccurrences(of: " in the browser", with: "") + " in the background."); return } }
-            if tool == "snap", !bad { self.tell(why) }
+            if tool == "snap" || tool == "music", !bad { self.tell(why) }
             guard bad, !why.contains("said no"), !why.contains("pressed Stop") else { return }; self.brain.news = self.brain.news.replacingOccurrences(of: line, with: "")
-            if tool != "open_app", tool != "open_url", !["new_document", "volume", "glow", "snap", "quit_app", "open_place", "appearance"].contains(tool), !Screen.trusted { return }        // the permission note is up, and repeats this once it is on
-            self.brain.send(words)
+            if tool != "open_app", tool != "open_url", !["new_document", "volume", "glow", "snap", "quit_app", "open_place", "appearance", "music"].contains(tool), !Screen.trusted { return }        // the permission note is up, and repeats this once it is on
+            self.brain.send(tool == "music" ? words + "\n[eve tried this directly first: \(why)]" : words)
         }
     }
     func warm() { Model.learnApps(); MenuBook.shared.refresh(); Been.shared.refresh(); warmBrain() }

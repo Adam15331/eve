@@ -50,7 +50,7 @@ enum WordsTests {
         // Part of the page or the game, not the Mac's app of that name.
         for (s, f) in [("close messages", ch), ("close the calendar", ch), ("close the music", ch), ("close the news", ch), ("close maps", ch), ("close settings", ro), ("exit home", ro), ("close the preview", wo)] { is_(s, "-", f) }
         is_("close messages", "quit_app Messages"); is_("quit messages", "quit_app Messages", ch); is_("close the messages app", "quit_app Messages", ch); is_("close notes", "quit_app Notes", "com.apple.Notes"); is_("close discord", "quit_app Discord", ch); is_("close word", "quit_app Microsoft Word", ro)
-        ai(["take screenshots", "take the trash", "start music", "start the music"]); is_("open music", "app Music")
+        ai(["take screenshots", "take the trash"]); is_("start music", "music "); is_("start the music", "music "); is_("open music", "app Music")
         t("take me there", does("take me to my screenshots").hasPrefix("open_place"))
         // Sums and times: right, or not at all.
         for (s, w) in [("what's 2 1/2 times 4", "=10."), ("what's 2 1/2 + 1 1/4", "=3.75."), ("what's 3/4", "=0.75."), ("what's one fifty plus 20", "=170."), ("what's nineteen ninety nine plus 1", "=2,000."), ("what's twenty twenty six minus 1990", "=36."), ("it's 5 pm, what time will it be in 3 hours", "=8:00 pm."), ("what time will it be in 20 minutes if it's 5 50", "-"), ("spell hello backwards", "=olleh.")] { is_(s, w) }

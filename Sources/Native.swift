@@ -3,7 +3,7 @@ import EventKit
 
 /// Things done without looking for a button: an app's own menu commands, and the Mac's own reminders, calendar, notes, look and files.
 enum Native {
-    static let kinds: Set<String> = ["remind", "event", "note", "appearance", "file", "video"]
+    static let kinds: Set<String> = ["remind", "event", "note", "appearance", "file", "video", "music"]
 
     // MARK: Menus
     struct Entry { var title: String, path: [String], enabled = true, el: AXUIElement? = nil }
@@ -150,9 +150,9 @@ enum Native {
     }
     // MARK: Apps that take orders
     /// The words are handed over apart from the order, so nothing in them can be taken for one.
-    static func tell(_ lines: [String], _ words: [String], app: String, stop: () -> Bool = { false }) throws {
+    @discardableResult static func tell(_ lines: [String], _ words: [String], app: String, stop: () -> Bool = { false }) throws -> String {
         #if TESTING
-        if let fake { return fake("tell \(app) \(words.joined(separator: "|"))") }
+        if let fake { fake("tell \(app) \(words.joined(separator: "|"))"); return "" }
         #endif
         let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = lines.flatMap { ["-e", $0] } + ["--"] + words; p.standardOutput = o; p.standardError = o
         try p.run(); let end = Date().addingTimeInterval(90), slow = Date().addingTimeInterval(0.8); var told = false; defer { if told { asks(nil) } }
@@ -162,7 +162,11 @@ enum Native {
             usleep(15_000)
         }
         let d = o.fileHandleForReading.readDataToEndOfFile()
+        #if ASKS
+        if p.terminationStatus != 0 { let x = String(decoding: d, as: UTF8.self); DispatchQueue.main.async { AskTests.put("   refused: " + x) } }
+        #endif
         if p.terminationStatus != 0 { throw Fail(String(decoding: d, as: UTF8.self).contains("-1743") ? "eve isn't allowed to control \(app). The user can allow it in System Settings, under Privacy, Automation. Otherwise do it by clicking." : "\(app) didn't take that. Do it by clicking.") }
+        return String(decoding: d, as: UTF8.self)
     }
     static func escape(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;") }
     static func html(_ s: String) -> String { s.components(separatedBy: "\n").enumerated().map { "<div>" + ($0 == 0 ? "<b>" + escape($1) + "</b>" : $1.isEmpty ? "<br>" : escape($1)) + "</div>" }.joined() }
@@ -191,6 +195,8 @@ extension Tools {
             let op = try str(a, "op"), p = try str(a, "path"), to = a["to"] as? String ?? ""
             if !Native.asked(request, [p, to]) { try await passes(.ask("\(op == "new_folder" ? "Make the folder" : op.capitalized) “\(Safety.short((p as NSString).lastPathComponent, 40))”?")) }
             note(op == "copy" ? "Copying a file" : op == "new_folder" ? "Making a folder" : "Moving a file"); do { said = try Native.file(op, p, to) } catch let f as Fail { throw f } catch { throw Fail("The Mac didn't allow that: \(Safety.short(error.localizedDescription, 80))") }
+        case "music":
+            note("Music"); said = try Songs.run(a, stop: { self.stopped }); if Tools.instant { return Done(said) }; receipt = said
         case "video": said = try await video(a)
         default: throw Fail("No such tool.")
         }

@@ -101,6 +101,10 @@ enum Direct {
         if let m = take(quit, t), let a = known[Model.plain(m[1])], a != "Finder", !hasPart(t, m[1], front) { return .act("quit_app", ["name": a], "Closing \(a)", "closed \(a)") }
         if ["what time is it", "what's the time", "what is the time", "tell me the time"].contains(t) { return .answer("time") }
         if ["what day is it", "what's the date", "what is the date", "what's today's date", "what day is it today", "what is today's date", "what's the date today"].contains(t) { return .answer("date") }
+        if let m = Songs.read(raw, known: known, front: front), !hits(more, raw) || m["look"] != nil || m["text"] == nil {
+            let o = m["op"] ?? "", go = o == "play" || o == "shuffle"
+            return .act("music", m, go ? "Starting your music" : "Working", ["pause": "paused the music", "next": "skipped the song", "previous": "went back a song", "again": "started the song again", "what": "said what is playing", "resume": "carried on with the music"][o] ?? "played " + (m["text"] ?? "music"), open: go)
+        }
         if let m = take(way, raw), !hits(more, m[1]), !hits(route, m[1]) { return web("https://www.google.com/maps/dir/?api=1&destination=", m[1], "Google Maps") }
         if let k = Timers.key(raw) { return .answer(k) }
         if let a = Facts.answer(raw) ?? Instant.answer(raw) { return .answer("=" + a) }
@@ -114,10 +118,11 @@ enum Direct {
     /// "Close messages" on a website, or "close settings" in a game, is about something in there. "Quit" and "the Messages app" always mean the app.
     private static func hasPart(_ t: String, _ name: String, _ front: String) -> Bool {
         guard !t.hasPrefix("quit"), !t.hasSuffix(" app"), !t.hasSuffix(" application"), !Places.desk.contains(front), Safety.isBrowser(front) || !front.hasPrefix("com.apple.") else { return false }
+        if Model.plain(name) == "music", !Safety.isBrowser(front), Songs.open { return false }
         return Model.common.contains(Model.plain(name)) || Model.plain(name) == "preview"
     }
     private static let joint = rx(#"(?:\s*,\s*(?:and\s+)?(?:then\s+)?|\s+and\s+(?:then\s+)?|\s+then\s+|\s*\.\s+(?:then\s+)?)"#)
-    private static let verb = rx(#"^(?:open|launch|start|go to|go on|pull up|bring up|take me to|show me|visit|search|look up|google|find|load|run|fire up|switch to|get|make|create|new)\b"#)
+    private static let verb = rx(#"^(?:open|launch|start|go to|go on|pull up|bring up|take me to|show me|visit|search|look up|google|find|load|run|fire up|switch to|get|make|create|new|play|put on|shuffle)\b"#)
     private static let lookFor = rx(#"^(?:search(?: it)?(?: up| for)?|look up|look for|find)(?: me)? (.+)$"#)
     /// "Open Discord and Spotify", "open Word, then go to YouTube". When every part is simple, nothing needs thinking.
     /// Only for opening things, and only if every single part is understood. Otherwise Claude gets the whole request.
@@ -135,6 +140,8 @@ enum Direct {
             switch q {
             case .app, .site: break
             case .act(let t, _, _, _, _) where t == "open_url" || t == "open_place": break
+            // "Open YouTube and play a song" means there, not in the Music app.
+            case .act("music", _, _, _, _) where !o.contains(where: { if case .app(let a) = $0 { return ["Safari", "Google Chrome", "Firefox", "Spotify", "Arc", "Microsoft Edge", "Brave Browser"].contains(a) }; return true }): break
             case .fresh where i == parts.count - 1: break
             default: return nil
             }

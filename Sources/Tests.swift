@@ -18,7 +18,7 @@ enum Tests {
         if let h = ProcessInfo.processInfo.environment["JARVIS_HEAR"] { HearTests.run(h); return }
         if let b = ProcessInfo.processInfo.environment["JARVIS_BENCH"] { JobBench.run(b); return }
         if let f = ProcessInfo.processInfo.environment["JARVIS_FLOW"] { flow(f); return }
-        if let o = ProcessInfo.processInfo.environment["JARVIS_ONLY"], ["flow", "pace", "leave", "native"].contains(o) { var b = 0, n = 0; let c = { (s: String, k: Bool) in n += 1; if !k { b += 1; print("FAIL", s) } }; if o == "pace" { PaceTests.run(c, show: true) } else if o == "leave" { LeaveTests.run(c) } else if o == "native" { NativeTests.run(c) } else { FlowTests.run(c); FlowMore.run(c) }; print(n, "checks,", b, "failed"); return }
+        if let o = ProcessInfo.processInfo.environment["JARVIS_ONLY"], ["flow", "pace", "leave", "native", "songs"].contains(o) { var b = 0, n = 0; let c = { (s: String, k: Bool) in n += 1; if !k { b += 1; print("FAIL", s) } }; if o == "pace" { PaceTests.run(c, show: true) } else if o == "leave" { LeaveTests.run(c) } else if o == "native" { NativeTests.run(c) } else if o == "songs" { SongsTests.run(c) } else { FlowTests.run(c); FlowMore.run(c) }; print(n, "checks,", b, "failed"); return }
         // One group, then the boxes: finds what a group leaves behind.
         if let o = ProcessInfo.processInfo.environment["JARVIS_ONLY"], o.hasPrefix("then-") {
             var b = 0, n = 0; let c = { (s: String, k: Bool) in n += 1; if !k { b += 1; print("FAIL", s) } }
@@ -197,7 +197,7 @@ enum Tests {
         t("deeds", Brain.deeds("steps", "1. Discord is open.\n2. Clicked \"Join\".\n3. Waited.\nStopped at step 4 of 5 (click): no\nFront: Discord\n1. x", bad: true) == ["Discord is open.", "Clicked \"Join\"."] && Brain.deeds("click", "Clicked \"A\".\nFront: B", bad: false) == ["Clicked \"A\"."] && Brain.deeds("click", "Nothing", bad: true).isEmpty && Brain.deeds("read_screen", "Front: B", bad: false).isEmpty)
         for f in ["Claude AI usage limit reached", "fetch failed", "overloaded", "weird"] { t("short failure \(f)", Terse.count(Why.of(f).text) <= 13) }
         WordsMore.run(t); WordsTests.run(t); MemoryTests.run(t); t("several at once", SeveralTests.run().1 == 0); t("instant answers", InstantTests.run().1 == 0)
-        LeaveTests.run(t); NativeTests.run(t); PhoneTests.run(t); UpdateTests.run(t); KeysTests.run(t); StopTests.run(t); ExtrasTests.run(t)        // last: on a pretend screen this process is the app in front, and once it has made a window it carries Eve's own name, where typing is refused
+        LeaveTests.run(t); NativeTests.run(t); SongsTests.run(t); PhoneTests.run(t); UpdateTests.run(t); KeysTests.run(t); StopTests.run(t); ExtrasTests.run(t)        // last: on a pretend screen this process is the app in front, and once it has made a window it carries Eve's own name, where typing is refused
         print("\(ran) checks");  print(bad == 0 ? "ALL PASS" : "\(bad) failed")
     }
     enum Say { case go, ask, no }
