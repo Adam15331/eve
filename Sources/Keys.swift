@@ -5,15 +5,17 @@ import Carbon
 struct Hold {
     /// Let go after this long, it was a hold. Kept down, it only counts at `most`: people hold Shift, look for the file, and then click it.
     static let long = 0.7, most = 1.3
+    /// Turning eve on is easier than turning it off: sooner, and a hand resting on the trackpad doesn't spoil it.
+    static let soon = 0.8, near = 12.0, far = 40.0
     private var since: Double?, from = CGPoint.zero, spoiled = false
     /// `alone`: that key is down and no other of its kind. `up`: none of them is down any more. `typed` and `clicked` are seconds since the last one. True once per hold.
-    mutating func see(alone: Bool, up: Bool = false, now: Double, typed: Double, clicked: Double, at p: CGPoint) -> Bool {
+    mutating func see(alone: Bool, up: Bool = false, on: Bool = true, now: Double, typed: Double, clicked: Double, at p: CGPoint) -> Bool {
         guard alone || up && since != nil else { since = nil; return false }
         guard let s = since else { since = now; from = p; spoiled = typed < 0.4; return false }
         // The first look comes a moment after the key went down.
-        if typed < now - s + 0.05 || clicked < now - s + 0.05 || hypot(p.x - from.x, p.y - from.y) > 12 { spoiled = true }
+        if typed < now - s + 0.05 || clicked < now - s + 0.05 || hypot(p.x - from.x, p.y - from.y) > (on ? Hold.near : Hold.far) { spoiled = true }
         if !alone { since = nil }
-        guard !spoiled, now - s >= (alone ? Hold.most : Hold.long) else { return false }
+        guard !spoiled, now - s >= (alone ? on ? Hold.most : Hold.soon : Hold.long) else { return false }
         spoiled = true; return true
     }
 }
@@ -30,6 +32,8 @@ struct Hold {
     } }
     @Published private(set) var own = store.data(forKey: "turnOwn").flatMap { try? JSONDecoder().decode(Own.self, from: $0) }
     private(set) var choosing = false
+    /// Whether eve is on now.
+    var on = false
     private var hold = Hold(), clock: DispatchSourceTimer?, awake: NSObjectProtocol?, mine: EventHotKeyRef?, usual: EventHotKeyRef?, held = false, act: () -> Void = {}, say: (String) -> Void = { _ in }, game = false, begun = false
 
     /// The way it is told to people.
@@ -88,7 +92,7 @@ struct Hold {
         let all: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn], want: CGEventFlags = way == .shift ? .maskShift : way == .control ? .maskControl : .maskAlternate
         let free = !game && !choosing, down = CGEventSource.flagsState(.combinedSessionState).intersection(all), alone = free && down == want, up = free && down.isEmpty && held; held = alone
         func ago(_ t: CGEventType) -> Double { alone || up ? CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: t) : 99 }
-        if hold.see(alone: alone, up: up, now: ProcessInfo.processInfo.systemUptime, typed: ago(.keyDown), clicked: min(ago(.leftMouseDown), ago(.rightMouseDown), ago(.scrollWheel)), at: alone || up ? NSEvent.mouseLocation : .zero) { act() }
+        if hold.see(alone: alone, up: up, on: on, now: ProcessInfo.processInfo.systemUptime, typed: ago(.keyDown), clicked: min(ago(.leftMouseDown), ago(.rightMouseDown), ago(.scrollWheel)), at: alone || up ? NSEvent.mouseLocation : .zero) { act() }
     }
 
     // MARK: choosing your own

@@ -246,7 +246,7 @@ final class Tools {
         guard live != nil || (1...12).contains(given.count) else { throw Fail("Give 1 to 12 steps.") }
         let feed = live ?? Feed(given, done: a["then"] as? String == "done"), quit = { self.stopped }
         for s in given where Tools.stepTool[s["do"] as? String ?? ""] == nil { throw Fail("Unknown step \"\(s["do"] ?? "")\". Use: " + Tools.stepKinds.sorted().joined(separator: ", ") + ".") }
-        var said: [String] = [], last: Look?, surprise = false, n = 0, lacks: String?, skips = 0, row = false, before = ""
+        var said: [String] = [], last: Look?, surprise = false, n = 0, lacks: String?, skips = 0, row = false, before = "", final = (kind: "", label: "")
         var proof = Proof(screen.latest, request); let goes = Proof.goes(request)
         ahead = nil; hit = nil
         while n < 12, let s = await feed.next(n, stop: quit) {
@@ -291,7 +291,7 @@ final class Tools {
                     if !closer, !Tools.shuts(named) { lacks = lacks ?? named }
                     continue
                 }
-                row = false; before = kind; if kind != "click" { hit = nil }
+                row = false; before = kind; final = (kind, kind == "click" ? hit?.label ?? named : named); if kind != "click" { hit = nil }
                 Log.tool(tool, Date().timeIntervalSince(t0), "in steps"); said.append("\(n + 1). \(d.say)" + (last?.dialog == true && d.look?.dialog == false && !opens ? " The dialog closed." : "")); proof.did(kind, d, left: hint.over())
                 if !d.there, await feed.has(n + 1, stop: quit) { throw Fail("it isn't in front yet. Wait for it, then carry on.", look: true) }
                 if let l = d.look {
@@ -319,6 +319,7 @@ final class Tools {
         if n == 12, await feed.has(12, stop: quit) { throw Fail(said.joined(separator: "\n") + "\nOnly 12 steps fit in one call. Carry on from here.", look: true) }
         if skips == n { throw Fail(said.joined(separator: "\n") + "\nNothing was done.", look: true) }
         var done = Done(said.joined(separator: "\n"), last); done.hold = lacks != nil; if skips == 0, lacks == nil, !surprise, proof.holds(said, request: request) { done.plain = n }
+        if done.plain == 0, said.last?.hasSuffix("Nothing visible changed.") == true { done.say += unmade(final.kind, final.label) }
         #if TESTING
         if done.plain == 0 { log("not plain: \(proof.why)") }
         #endif
@@ -417,6 +418,8 @@ final class Tools {
     /// What Eve has typed since the last Return, and in which app.
     var written = "", writtenIn = ""
     private var played: (request: Int, mark: String) = (-1, "")
+    /// The request in which a menu command that makes a file was chosen. The "Export" button that shows up after it belongs to that.
+    var exported = -1
     /// Buttons that act on the spot and often show nothing that can be read.
     static let local: Set<String> = ["play", "pause", "stop", "mute", "unmute", "like", "dislike", "shuffle", "repeat", "bold", "italic", "underline", "copy", "small", "medium", "large"]
     private static func enters(_ k: String, _ mods: Set<String>) -> Bool { ["return", "enter"].contains(k) && mods.isEmpty }
@@ -705,7 +708,9 @@ final class Tools {
             let (d, w, h) = try await screen.screenshot(); sent(front)
             return Done("", raw: ["content": [["type": "image", "data": d.base64EncodedString(), "mimeType": "image/jpeg"], ["type": "text", "text": "\(w)x\(h). Front app: \(Screen.frontApp?.localizedName ?? "none")."]], "isError": false])
         case "click":
-            try await ready(); let to = try await target(a, near: true, hint), before = to.item == nil ? screen.before() : screen.latest
+            try await ready()
+            if let s = surer(a, hint) { hit = nil; var d = try await menu(["label": (s.entry.path + [s.entry.title]).joined(separator: " > "), "what": a["what"] as? String ?? ""]); d.say = "The app has its own command for this, surer than \"\(Safety.short(s.label))\". " + d.say; return d }
+            let to = try await target(a, near: true, hint), before = to.item == nil ? screen.before() : screen.latest
             let named = to.item.map(\.label) ?? ""
             guard let what = (a["what"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) ?? (named.isEmpty ? to.item.flatMap { Safety.textual.contains($0.role) ? "Put the cursor in the text box" : nil } : "Click \(named)") else { throw Fail("Say in 'what' what this click does.") }
             if to.item == nil { try fresh(to.point) }

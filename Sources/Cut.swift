@@ -195,7 +195,9 @@ struct Cut: Codable, Equatable {
     // MARK: Words
 
     /// What is said, a few words at a time, with times. All of it happens on this Mac.
-    static func listen(_ file: URL) async throws -> [Title] {
+    /// `hush`: the muted stretches. A word that was only guessed there is left out.
+    static func listen(_ file: URL, hush: [(Double, Double)] = []) async throws -> [Title] { group(spoken(try await words(file), hush: hush)) }
+    static func words(_ file: URL) async throws -> [(String, Double, Double)] {
         guard SpeechTranscriber.isAvailable, let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en-US")) else { throw Fail("Captions aren't available on this Mac.") }
         let t = SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
         if let get = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await get.downloadAndInstall() }
@@ -206,7 +208,15 @@ struct Cut: Codable, Equatable {
             return w
         }
         if let last = try await a.analyzeSequence(from: sound) { try await a.finalizeAndFinish(through: last) } else { await a.cancelAndFinishNow() }
-        return group(try await read.value)
+        return try await read.value
+    }
+    /// The words that can be heard: not those said in a muted stretch. When a word ends is sure, but after a pause its start is put too early, so a word that goes on after the stretch was said after it, and is shown from there.
+    static func spoken(_ words: [(String, Double, Double)], hush: [(Double, Double)]) -> [(String, Double, Double)] {
+        var h: [(Double, Double)] = []; for x in hush { if let l = h.last, x.0 - l.1 < 0.02 { h[h.count - 1].1 = max(l.1, x.1) } else { h.append(x) } }
+        return words.compactMap { w in
+            guard let q = h.first(where: { min(w.2, $0.1) - max(w.1, $0.0) >= (w.2 - w.1) * 0.5 }) else { return w }
+            return w.2 <= q.1 + 0.12 ? nil : (w.0, max(w.1, q.1), w.2)
+        }
     }
     static func group(_ words: [(String, Double, Double)]) -> [Title] {
         var o: [Title] = []
@@ -301,7 +311,11 @@ struct Cut: Codable, Equatable {
             guard voice else { throw Fail("There is no sound in it, so there is nothing to caption.") }
             let f = FileManager.default.temporaryDirectory.appendingPathComponent("eve-words-\(UUID().uuidString).m4a"); defer { try? FileManager.default.removeItem(at: f) }
             guard let e = AVAssetExportSession(asset: c, presetName: AVAssetExportPresetAppleM4A) else { throw Fail("The sound couldn't be read.") }
-            try await e.export(to: f, as: .m4a); said = try await Cut.listen(f); if stopped() { throw Fail("Stopped.") }
+            // It listens to what will be heard: every track of a clip together, and nothing of a muted stretch, so that a name taken out of the sound doesn't turn up in the captions. Parts made only quieter are heard in full here.
+            // Sound that was paced has its loudness in it already.
+            let hush = spans.filter { $0.volume < 0.02 }.map { ($0.from, $0.to) }, am = AVMutableAudioMix()
+            am.inputParameters = lanes.map { l in let m = AVMutableAudioMixInputParameters(track: l.track); for s in spans where s.to - s.from > 0.001 { let k: Float = s.volume < 0.02 ? 0 : 1; m.setVolumeRamp(fromStartVolume: k, toEndVolume: k, timeRange: CMTimeRange(start: t(s.from), end: t(s.to))) }; return m }; e.audioMix = am
+            try await e.export(to: f, as: .m4a); said = try await Cut.listen(f, hush: hush); if stopped() { throw Fail("Stopped.") }
             if said.isEmpty { throw Fail("No words were heard in it, so there is nothing to caption.") }
         }
         let mixes = lanes.map { AVMutableAudioMixInputParameters(track: $0.track) }; var inputs = mixes

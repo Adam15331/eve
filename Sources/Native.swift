@@ -21,6 +21,25 @@ enum Native {
         if h.count > 1, h.contains(where: \.enabled) { h = h.filter(\.enabled) }
         return h.isEmpty ? .none : h.count == 1 ? .one(h[0]) : .many(h)
     }
+    /// Kinds of file people ask for by name, each with what menus call it.
+    private static let forms: [(said: String, names: [String])] = [("pdfs?", ["pdf"]), ("word(?: doc(?:ument)?| file)?|docx?", ["word", "docx"]), ("excel(?: file)?|xlsx?", ["excel", "xlsx"]), ("powerpoint(?: file)?|pptx?", ["powerpoint", "pptx"]), ("epub", ["epub"]), ("csv", ["csv"]), ("png", ["png"]), ("jpe?g", ["jpeg", "jpg"]),
+        ("html", ["html"]), ("plain text|text file|txt", ["plain text", "txt"]), ("rtf|rich text", ["rtf", "rich text"]), ("svg", ["svg"]), ("gif", ["gif"]), ("tiff", ["tiff"]), ("heic", ["heic"]), ("markdown", ["markdown"])]
+    private static let formed: [(NSRegularExpression, [String])] = forms.map { (rx(#"\b(?:export|save|convert|download|turn|make|change|get)\b[^.?!\n]*?\b(?:as|to|into|in) (?:an? |the )?(?:"# + $0.said + #")\b|\b(?:export|save|make|create|download)(?: me)? an? (?:"# + $0.said + #")\b"#), $0.names) }
+    private static let refused = rx(#"\b(?:don'?t|do not|not|never|without)\b"#)
+    private static func hits(_ r: NSRegularExpression, _ s: String) -> Bool { r.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
+    /// The kind of file they want this made into: "export this as a PDF". Nil if none is named, or more than one.
+    static func form(_ ask: String) -> [String]? {
+        for l in ask.replacingOccurrences(of: "’", with: "'").split(separator: "\n").reversed() { let h = formed.filter { hits($0.0, String(l)) }; if !h.isEmpty { return h.count == 1 && !hits(refused, String(l)) ? h[0].1 : nil } }; return nil
+    }
+    static func names(_ s: String, _ form: [String]) -> Bool { form.contains { Match.has(plain(s), $0) } }
+    private static let making = rx(#"^(?:export|save (?:a copy )?as|download|convert)\b"#)
+    /// "Export", "Save as…", "Download": it makes a file, and doesn't say which kind.
+    static func makes(_ s: String) -> Bool { let p = plain(s); return hits(making, p) && p.split(separator: " ").count <= 4 }
+    /// The one command that makes exactly that kind of file: "Export as PDF…", or "PDF…" under "Export To".
+    static func export(_ form: [String], _ all: [Entry]) -> Entry? {
+        let h = all.filter { e in e.enabled && names(e.title, form) && ([e.title] + e.path).contains { hits(making, plain($0)) } }, x = h.filter { ($0.path + [$0.title]).contains { plain($0).hasPrefix("export") } }
+        return h.count == 1 ? h[0] : x.count == 1 ? x[0] : nil
+    }
     /// Every command of an app. The Apple menu and Services are left out: they belong to the Mac and to other apps.
     static func menus(_ app: AXUIElement, only first: String?, skip: Set<String> = []) -> [Entry] {
         guard let bar = AX.el(app, kAXMenuBarAttribute) else { return [] }
@@ -207,9 +226,12 @@ extension Tools {
         try await ready(); let path = try str(a, "label"), want = Native.parts(path); guard !want.isEmpty else { throw Fail("Give the command, like File > Duplicate.") }
         let before = screen.before(); if let p = before.problem { throw Fail(p) }
         guard let app = Screen.frontApp else { throw Fail("No app is in front.") }
-        let all = commands(app, want.count > 1 ? want[0] : nil)
-        let e: Native.Entry
-        switch Native.find(want, all) {
+        let all = commands(app, want.count > 1 ? want[0] : nil), named = want.joined(separator: " ")
+        let e: Native.Entry; var found = Native.find(want, all)
+        // Asked for a PDF, "Export…" is not enough if there is a command for just that. And one that goes by a slightly different name is found by what it makes.
+        if let f = Native.form(request), Native.makes(want.last!), !Native.names(named, f), let x = Native.export(f, all) { found = .one(x) }
+        else if case .none = found, let f = Native.form(named), let x = Native.export(f, all) { found = .one(x) }
+        switch found {
         case .one(let x): e = x
         case .many(let h): throw Fail("Several commands are called that: \(Native.list(h)). Give the whole path.")
         case .none:
@@ -220,8 +242,21 @@ extension Tools {
         let what = a["what"] as? String ?? ""
         try await passes(Safety.click(bundle: before.bundle, label: e.title, described: what, role: "AXMenuItem", alert: alert(before.bundle), intent: intent))
         guard Screen.frontApp?.processIdentifier == app.processIdentifier else { throw Fail("The screen changed.", look: true) }
-        try live(); spoil("a menu command"); note(e.title); choose(e)
+        try live(); spoil("a menu command"); note(e.title); choose(e); if Native.form("export as " + e.title) != nil || Native.makes(e.title) { exported = epoch }
         let l = await settle(before, grace: e.title.hasSuffix("…") || e.title.hasSuffix("...") ? 0.8 : 0.35, cap: 1.5); return Done(effect("Chose \"\(e.title)\" from the menu.", before, l), l)
+    }
+    /// They named the kind of file, the button only says "Export", and the app has a command for exactly that. Nil if the button is the right one after all: in a window the command itself opened, or when the plan picks the kind next.
+    func surer(_ a: [String: Any], _ hint: Hint) -> (label: String, entry: Native.Entry)? {
+        guard !Tools.instant, Back.here == nil, exported != epoch, a["right"] as? Bool != true, let f = Native.form(request) else { return nil }
+        guard let l = int(a, "id").flatMap({ try? screen.item($0).label }) ?? a["label"] as? String, Native.makes(l), !Native.names(l, f) else { return nil }
+        if let n = hint.next(), let s = n["label"] as? String, Native.names(s, f) { return nil }
+        guard !screen.before().dialog, let app = Screen.frontApp, let e = Native.export(f, commands(app, "file")) else { return nil }; return (l, e)
+    }
+    /// For Claude, when a file was to be made and nothing shows that it was.
+    func unmade(_ kind: String, _ label: String) -> String {
+        guard ["click", "menu"].contains(kind) else { return "" }; let last = label.components(separatedBy: CharacterSet(charactersIn: ">›→")).last ?? label, f = Native.form(request); guard Native.makes(last) || Native.form(label) != nil || f.map({ Native.names(last, $0) }) == true else { return "" }
+        let way = kind == "click" && exported != epoch ? f.flatMap { f in Screen.frontApp.flatMap { Native.export(f, commands($0, "file")) } } : nil
+        return "\nNo file is known to have been made by that. Never say it was exported or saved. " + (way.map { "Use menu \(($0.path + [$0.title]).joined(separator: " > "))." } ?? "Try another way, or else tell the user that nothing happened.")
     }
     private func commands(_ app: NSRunningApplication, _ first: String?) -> [Native.Entry] {
         #if TESTING

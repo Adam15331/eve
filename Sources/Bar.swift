@@ -40,6 +40,7 @@ struct Bar: View {
         Button("New conversation") { m.fresh() }
         Button("Show eve a job…") { m.teach.begin(nil) }
         Divider()
+        Toggle("Open when my Mac starts", isOn: Binding(get: { AtStart.on }, set: { on in if !AtStart.turn(on) { m.tell("I couldn't change that. Look in System Settings, under Login Items.") } }))
         Toggle("Find pages in my browser history", isOn: Binding(get: { Been.on }, set: { Been.shared.turn($0) }))
         Divider()
         Picker("Pet", selection: Binding(get: { PetHost.kind }, set: { PetHost.kind = $0; m.petTurned() })) { ForEach(PetHost.names.indices, id: \.self) { Text(PetHost.names[$0]).tag($0) }; Divider(); Text("None").tag(-1) }

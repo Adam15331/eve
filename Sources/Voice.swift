@@ -72,6 +72,9 @@ final class Voice {
         restarts.count > 3 ? problem("The microphone keeps cutting out. Press it again.") : begin()
     }
     #if TESTING
+    static let before = ProcessInfo.processInfo.environment["JARVIS_OLDWAIT"] != nil        // how it was until 30 December 2026, to compare
+    /// Seconds since the last loud moment.
+    var hushed: Double { Date().timeIntervalSince(loud) }
     func breakNow() { again() }
     #endif
     /// The user pressed the square: finish the sentence they just said, then switch off.
@@ -166,6 +169,11 @@ final class Voice {
         t.start = Task { @MainActor [weak self] in do { try await t.a.start(inputSequence: t.stream) } catch { self?.broke(t, s); throw error } }
     }
     @MainActor private func broke(_ t: Turn, _ s: Int) { guard session == s, turn === t, !Task.isCancelled else { return }; again() }
+    #if TESTING
+    static func sure(_ w: String, _ apple: String) -> Double { before ? 0 : Ahead.sure(w, apple) }
+    #else
+    static func sure(_ w: String, _ apple: String) -> Double { Ahead.sure(w, apple) }
+    #endif
     /// A sentence is over when something was said and the room is quiet again. Whisper hears it during the pause, and says how finished it sounds.
     @MainActor private func check(_ loc: Locale, _ s: Int) {
         guard session == s, let t = turn else { return }
@@ -188,8 +196,9 @@ final class Voice {
         }
         let fresh = t.early?.mark == loud ? t.whisper : nil, known = !t.words.isEmpty || fresh?.isEmpty == false
         // People pause to think. Wait longer if the sentence sounds unfinished.
-        let need = quick ? 0.5 : Voice.patience(t.words, whisper: fresh)
-        if !t.told, closing == nil, !quick, let w = fresh, need < 1.6, hush > 0.4, !t.words.isEmpty, Voice.trust(w, t.words), !Voice.distant(t.top, usual: usual, w) { t.told = true; soon(w, Voice.tidy(t.words)) }
+        let usually = quick ? 0.5 : Voice.patience(t.words, whisper: fresh), sure = fresh.map { Voice.sure($0, Voice.tidy(t.words)) } ?? 0
+        let need = min(usually, sure < Ahead.over ? usually : fresh.flatMap { Ahead.wait($0, Voice.tidy(t.words)) } ?? usually)
+        if !t.told, closing == nil, !quick, let w = fresh, need < 1.6, hush > (sure >= Ahead.start ? 0.2 : 0.4), !t.words.isEmpty, Voice.trust(w, t.words), !Voice.distant(t.top, usual: usual, w) { t.told = true; soon(w, Voice.tidy(t.words)) }
         guard (known && hush > need) || (!t.words.isEmpty && still > need + 1.5) || (closing.map { hush > 0.35 || Date().timeIntervalSince($0) > 1 } ?? false) else { return }
         if closing != nil { ended = true }; pending += 1
         #if TESTING

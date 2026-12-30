@@ -41,7 +41,7 @@ final class Awake: @unchecked Sendable {
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.2; done; open \"$0\" --args $1", Bundle.main.bundlePath, open ? "--again" : "--quiet"]
         guard (try? p.run()) != nil else { return }
-        d.set(lately(past, now) + [now], forKey: "unfrozen"); d.synchronize(); Log.add("froze, opening again"); Log.flush(); kill(getpid(), SIGKILL)
+        d.set(lately(past, now) + [now], forKey: "unfrozen"); d.synchronize(); Log.add("froze, opening again"); Log.flush(); Guard.tell(Guard.lineNow, "bye"); kill(getpid(), SIGKILL)
         #endif
     }
 }

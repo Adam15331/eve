@@ -107,8 +107,10 @@ final class CardKey: NSView {
     override func accessibilityHelp() -> String? { b.question }
     override func isAccessibilityFocused() -> Bool { window?.firstResponder === self }
     /// Set while testing.
-    static var assisted: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled || NSWorkspace.shared.isSwitchControlEnabled }
-    /// VoiceOver and Switch Control press this way. So could any other program, so Yes counts only while one of those two is on.
+    static var assisted: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled || NSWorkspace.shared.isSwitchControlEnabled || voiced() }
+    /// Voice Control is on. macOS has no question to ask for this one, only the setting itself.
+    static func voiced(_ set: Any? = CFPreferencesCopyValue("CommandAndControlEnabled" as CFString, "com.apple.Accessibility" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)) -> Bool { (set as? NSNumber)?.boolValue ?? false }
+    /// VoiceOver, Switch Control and Voice Control press this way. So could any other program, so Yes counts only while one of those is on.
     override func accessibilityPerformPress() -> Bool { guard !b.main || ripe && CardKey.assisted() else { return false }; b.go(); return true }
 
     override func draw(_ r: NSRect) {

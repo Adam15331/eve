@@ -97,6 +97,8 @@ enum Direct {
         func key(_ k: (String, String)) -> Q { .act("press_key", ["keys": k.0], "Working", k.1) }
         let browser = Safety.isBrowser(front)
         if browser, let k = browsing[t] { return key(k) }
+        // "Copy that" is also what people say for "understood", and to each other. Only with something picked out is it surely meant for the Mac.
+        if t == "copy that", Screen.trusted, let no = Picked.missing(Picked.now()) { return .answer("=" + no) }
         // On a website, Save and full screen belong to the page. Word's Redo is Command-Y.
         if let k = anywhere[t], !(browser && ["cmd+s", "ctrl+cmd+f"].contains(k.0)) { return key(k.0 == "cmd+shift+z" && front.hasPrefix("com.microsoft.") ? ("cmd+y", k.1) : k) }
         if Screen.sight, t.wholeMatch(of: #/(?:take|get|grab|make)? ?(?:a |me a )?(?:quick )?(?:screenshot|screen shot|picture of my screen)(?: (?:this|now|my screen|the screen|of my screen|of the screen|of this))?/#) != nil { return .act("snap", [:], "Taking a screenshot", "took a screenshot") }
@@ -169,5 +171,39 @@ enum Direct {
         if k.hasPrefix("=") { return String(k.dropFirst()) }; if k.hasPrefix("timer") { return Timers.shared.act(k) }
         let f = DateFormatter(); if k == "time" { f.timeStyle = .short } else { f.dateFormat = "EEEE, d MMMM yyyy" }
         return k == "time" ? "It's \(f.string(from: Date()))." : "It's \(f.string(from: Date()))."
+    }
+}
+
+/// Whether something in the front app is selected: words, files, a picture.
+enum Picked {
+    #if TESTING
+    static var fake: Bool??
+    #endif
+    static func missing(_ p: Bool?) -> String? { p == true ? nil : p == false ? "Nothing is selected." : "I can't see anything selected. Say “copy this” to copy anyway." }
+    /// Nil if the app doesn't let that be known.
+    static func now() -> Bool? {
+        #if TESTING
+        if let fake { return fake }
+        #endif
+        // The app itself is asked, and not the whole Mac: the keyboard may be in eve's own bar.
+        guard let a = Screen.frontApp, a.processIdentifier != getpid() else { return nil }
+        return look(AXUIElementCreateApplication(a.processIdentifier), loose: Safety.isBrowser(a.bundleIdentifier ?? "") || a.bundleURL.map { FileManager.default.fileExists(atPath: $0.path + "/Contents/Frameworks/Electron Framework.framework") } ?? false)
+    }
+    /// `loose`: an app that never greys out its Copy, so that says nothing.
+    static func look(_ app: AXUIElement, loose: Bool, at: AXUIElement? = nil) -> Bool? {
+        let end = Date().addingTimeInterval(0.4); var e = at ?? AX.el(app, kAXFocusedUIElementAttribute), box = false
+        for n in 0..<12 {
+            guard let x = e, Date() < end else { break }; let role = AX.str(x, kAXRoleAttribute); if AX.isSecure(x) { return false }
+            var r = CFRange(location: 0, length: 0); if let v = AX.get(x, kAXSelectedTextRangeAttribute), CFGetTypeID(v) == AXValueGetTypeID() { AXValueGetValue(v as! AXValue, .cfRange, &r); if n == 0, Safety.textual.contains(role) { box = true } }
+            if r.length > 0 || !AX.str(x, kAXSelectedTextAttribute).isEmpty { return true }
+            // Words on a web page are marked in a way of their own.
+            if role == "AXWebArea" { if let m = AX.get(x, "AXSelectedTextMarkerRange") { var s: CFTypeRef?; if AX.hop(x, { AXUIElementCopyParameterizedAttributeValue(x, "AXStringForTextMarkerRange" as CFString, m, &s) }) == .success, (s as? String)?.isEmpty == false { return true } }; break }
+            if n < 3, !AX.kids(x, kAXSelectedRowsAttribute, max: 1).isEmpty || !AX.kids(x, kAXSelectedChildrenAttribute, max: 1).isEmpty, ["AXTable", "AXOutline", "AXList", "AXBrowser", "AXGrid", "AXLayoutArea"].contains(role) { return true }
+            e = AX.el(x, kAXParentAttribute)
+        }
+        if box { return false }        // the cursor is in a text box, with nothing marked
+        // The app greys out its own Copy when there is nothing to copy.
+        guard Date() < end, let c = Native.menus(app, only: "edit").first(where: { Native.plain($0.title) == "copy" }) else { return nil }
+        return !c.enabled ? false : loose ? nil : true
     }
 }

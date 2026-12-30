@@ -100,7 +100,12 @@ enum Edits {
         func need(_ k: String, _ what: String) throws -> String { guard let s = e[k] as? String, !s.isEmpty else { throw Fail("\(op) needs '\(k)': \(what).") }; return s }
         // A clip keeps its number even after pieces have been cut out of it.
         var names: [String] = []; for p in c.pieces where !names.contains(p.file) { names.append(p.file) }; let whole = names.count > 1, many = whole ? names.count : c.pieces.count
-        func piece(_ k: String) throws -> Int { guard let n = secs(e[k]).map({ Int($0) }), (1...many).contains(n) else { throw Fail("'\(k)' must be a clip number from 1 to \(many).") }; return whole ? c.pieces.firstIndex { $0.file == names[n - 1] }! : n - 1 }
+        // The pieces of each clip. The same file put in twice is two clips: a second showing overlaps the first, and what is left of one clip after cuts never does.
+        func clips() -> [[Int]] {
+            guard whole else { return c.pieces.indices.map { [$0] } }; var o: [[Int]] = []
+            for (i, p) in c.pieces.enumerated() { if let g = o.lastIndex(where: { c.pieces[$0[0]].file == p.file }), !o[g].contains(where: { min(c.pieces[$0].to, p.to) - max(c.pieces[$0].from, p.from) > 0.01 }) { o[g].append(i) } else { o.append([i]) } }; return o
+        }
+        func clip(_ k: String) throws -> Int { let m = clips().count; guard let n = secs(e[k]).map({ Int($0) }), (1...m).contains(n) else { throw Fail("'\(k)' must be a clip number from 1 to \(m).") }; return n - 1 }
         switch op {
         case "cut":
             guard a != nil || b != nil else { throw Fail("cut needs 'from' and 'to'.") }; let s = try span(); if s.1 - s.0 > long - 0.1 { throw Fail("That would cut the whole video.") }
@@ -117,8 +122,9 @@ enum Edits {
         case "music": if e["on"] as? Bool == false { c.music = nil; return "took the music off" }; c.music = try file(songs, "a music file"); c.musicVolume = secs(e["by"]).map { min(1.5, $0) }; return "added the music"
         case "shape": let s = (e["to"] as? String ?? "").replacingOccurrences(of: "x", with: ":"); guard Cut.shapes[s] != nil else { throw Fail("shape needs 'to': 9:16, 16:9, 1:1 or 4:5.") }; c.shape = s; return "made it \(s)"
         case "match":
-            let i = try piece("clip"), from = c.pieces[i].file; if !(e["path"] is String), try piece("like") == i { throw Fail("clip and like are the same. clip is the one to change, like is the one to copy the colours from.") }; let like = e["path"] is String ? Cut.Piece(file: try file(films, "a video"), from: 0, to: 3) : c.pieces[try piece("like")]
-            var bare = c.pieces[i]; bare.tint = nil; let t = Cut.tint(try await Cut.look(bare), like: try await Cut.look(like)); for k in c.pieces.indices where c.pieces[k].file == from { c.pieces[k].tint = t }; return "matched the colour of clip \(i + 1)"
+            let i = try clip("clip"), all = clips(); if !(e["path"] is String), try clip("like") == i { throw Fail("clip and like are the same. clip is the one to change, like is the one to copy the colours from.") }; let like = e["path"] is String ? Cut.Piece(file: try file(films, "a video"), from: 0, to: 3) : c.pieces[all[try clip("like")][0]]
+            // Only the clip that was named: another part of the same file keeps its own colours.
+            var bare = c.pieces[all[i][0]]; bare.tint = nil; let t = Cut.tint(try await Cut.look(bare), like: try await Cut.look(like)); for k in all[i] { c.pieces[k].tint = t }; return "matched the colour of clip \(i + 1)"
         case "speed":
             guard let k = secs(e["by"]), (0.25...8).contains(k) else { throw Fail("speed needs 'by', from 0.25 to 8. 2 is twice as fast.") }; let s = try span(); c.change(s.0, s.1) { $0.speed = min(16, max(0.1, $0.speed * k)) }; return "changed the speed"
         case "volume": guard let k = secs(e["by"]), k <= 4 else { throw Fail("volume needs 'by': 0 is silent, 1 is normal, 2 is twice as loud.") }; let s = try span(); c.change(s.0, s.1) { $0.volume = k }; return k == 0 ? "muted it" : "changed the volume"

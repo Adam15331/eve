@@ -40,7 +40,7 @@ final class Ears {
         let p = Process(), i = Pipe(), o = Pipe(); p.executableURL = URL(fileURLWithPath: py); p.arguments = ["-I", dir + "/ears.py"]
         p.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]; p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return }
-        proc = p; input = i.fileHandleForWriting; output = o.fileHandleForReading; fcntl(input!.fileDescriptor, F_SETNOSIGPIPE, 1)
+        proc = p; input = i.fileHandleForWriting; output = o.fileHandleForReading; _ = fcntl(input!.fileDescriptor, F_SETNOSIGPIPE, 1)
         if line(20) == nil { p.terminate(); proc = nil }
     }
     private func line(_ secs: Double) -> [String: Any]? {

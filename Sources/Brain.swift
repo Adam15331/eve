@@ -55,7 +55,7 @@ final class Brain {
     /// The sentence turned out as expected: everything held back goes ahead.
     func adopt(_ words: String) -> Bool {
         guard let g = guess else { return false }
-        guard Model.plain(g) == Model.plain(words), !tools.stopped else { drop(); return false }
+        guard Ahead.same(g, words), !tools.stopped else { drop(); return false }
         let k = kept; guess = nil; kept = []; news = ""; tools.hold = false; for e in k { emit(e) }; return true
     }
     func drop() {

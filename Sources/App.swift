@@ -790,10 +790,10 @@ final class Panel: NSPanel {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.sleepy(); self?.m.tools.screen.live.stop() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Pulse.beat(); Timers.shared.check(); if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
-        Log.add("launch"); menu(); watch(); Awake.shared.begin { [weak self] in self?.wanted == true }
+        Log.add("launch"); menu(); watch(); Roam.shared.begin(); Awake.shared.begin { [weak self] in self?.wanted == true }
         Updater.shared.begin(m, isOpen: { [weak self] in self?.wanted == true })
         // After an update Eve starts out of sight, with the microphone off.
-        if !CommandLine.arguments.contains("--quiet") { show() }; notes.update()
+        if !CommandLine.arguments.contains("--quiet"), !AtStart.now { show() }; Guard.shared.begin(shown: wanted); notes.update()
         // Old microphone permission is cleared before asking for the new one.
         DispatchQueue.global().async { Permissions.clearOld(); DispatchQueue.main.async { self.ready = true; self.listen() } }
         if let r = UserDefaults.standard.dictionary(forKey: "resume"), let t = r["ask"] as? String, let at = r["at"] as? Date {
@@ -873,7 +873,7 @@ w.sendEvent(e) } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + end) { print("end reply:", self.m.note ?? "", "| question:", self.m.question ?? "-", "| busy:", self.m.busy); fflush(stdout); NSApp.terminate(nil) } }
         #endif
-        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in guard let s = self else { return }; s.fit(); s.hearEsc(); s.beats += 1; if s.beats % 5 == 0, s.boxed { s.notes.update() } }        // the box may come after the note
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in guard let s = self else { return }; s.fit(); s.hearEsc(); s.beats += 1; if s.beats % 10 == 0, s.wanted { MainActor.assumeIsolated { Roam.shared.look() } }; if s.beats % 5 == 0, s.boxed { s.notes.update() } }        // the box may come after the note
     }
     func flip(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - r.maxY, width: r.width, height: r.height) }
     /// Grows downwards as the reply gets longer.
@@ -882,7 +882,8 @@ w.sendEvent(e) } }
         let by = panel.frame.insetBy(dx: 50, dy: 0).contains(NSEvent.mouseLocation); if by != m.near { m.near = by }
         let h = max(64, v.fittingSize.height); if abs(h - panel.frame.height) > 0.5 { var f = panel.frame; f.origin.y += f.height - h; f.size.height = h; panel.setFrame(f, display: true) }
     }
-    var wanted = false, lastApp = "", ducked = false
+    var wanted = false { didSet { if wanted != oldValue { let w = wanted; Log.add(w ? "on" : "off"); MainActor.assumeIsolated { Guard.shared.say(w); Keys.shared.on = w } } } }
+    var lastApp = "", ducked = false
     /// After sleep or the lock screen Eve is off. Only opening the app turns it on, never the Mac waking up. If it was in the middle of a job, the bar stays to say that it stopped.
     private func sleepy() { m.voice.stop(); if wanted, !m.busy { hide() } }
     /// Every window of eve's that a click could land on: the bar, its note, the phone's code and the teaching bar. The dragon, the pointer and the marks let clicks through.
@@ -890,8 +891,9 @@ w.sendEvent(e) } }
     private var aside: [NSWindow] = [], asking = "", beats = 0
     /// macOS has one of its own boxes up, and eve's note says to answer it.
     private var boxed: Bool { !asking.isEmpty || m.card?.text.hasPrefix("Press Allow") == true }
-    func flip() { wanted ? hide() : show() }
-    func show() { wanted = true; pet?.show(true); place(); panel.typing = true; panel.makeKeyAndOrderFront(nil); NotificationCenter.default.post(name: .init("JarvisFocus"), object: nil); m.warm(); listen(); m.tools.screen.live.start() }
+    /// On, but left behind on another desktop, it is brought here. Turning it off then would look as if it never came on.
+    func flip() { let left = MainActor.assumeIsolated { Roam.lost(shown: panel.isVisible, everywhere: true, here: panel.isOnActiveSpace) }; wanted && !left ? hide() : show() }
+    func show() { wanted = true; pet?.show(true); place(); panel.typing = true; panel.makeKeyAndOrderFront(nil); NotificationCenter.default.post(name: .init("JarvisFocus"), object: nil); m.warm(); listen(); m.tools.screen.live.start(); MainActor.assumeIsolated { Roam.shared.soon() } }
     var ready = false
     /// Opening Eve is enough: it listens straight away.
     func listen() {
@@ -909,7 +911,7 @@ w.sendEvent(e) } }
     func hide() { Phone.shared.off()        // its sign is on the bar
         MainActor.assumeIsolated { Keys.shared.stopChoosing() }; wanted = false; pet?.show(false); m.tools.screen.live.stop(); m.stop(); m.voice.stop(); m.clearMarks(); m.setup.close(); m.dismiss(); panel.orderOut(nil); if NSApp.isActive { Model.front(lastApp) } }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows f: Bool) -> Bool { show(); return false }
-    func applicationWillTerminate(_ n: Notification) { m.login?.terminate(); m.voice.stop(); m.voice.ears.close(); m.brain.reset() }
+    func applicationWillTerminate(_ n: Notification) { Guard.shared.bye(); m.login?.terminate(); m.voice.stop(); m.voice.ears.close(); m.brain.reset() }
     /// Eve's own black pointer glides to where it is about to click, then fades. It never holds up the click.
     func flash(_ p: CGPoint) {
         let y = (NSScreen.screens.first?.frame.maxY ?? 0) - p.y, to = CGPoint(x: p.x - 20, y: y - 44), now = Date()

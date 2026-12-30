@@ -91,6 +91,9 @@ enum BackTests {
             a = App(app); a.names = [l]; (f, b) = job(ask, a); _ = f.go("click", ["label": l]); let want = front(ask, l, app)
             t("behind: judged as in front: \(ask), \(l)", f.asked + a.log.map { $0.replacingOccurrences(of: "AXPress ", with: "") } == want && f.clicks.isEmpty) }
         a = App("some.app"); a.names = ["Buy now $5"]; (f, b) = job("open it", a); f.k.ask = { _ in a.names = ["Buy now $50"]; return true }; r = f.go("click", ["label": "Buy now $5"]); ok("changed while they decided", f, r.bad && a.log.isEmpty, r.text)
+        // The page warns, while the keyboard is in a text box outside the warning.
+        a = App(); (f, b) = job("add milk", a); b.hands.warning = { "Your card will be charged $50" }
+        r = f.steps([S("click", "label", "New note")]); ok("a page's warning is seen with the keyboard elsewhere", f, f.asked.count == 1 && a.log.isEmpty, r.text + "\(f.asked) \(a.log)")
         a = App(); a.dialog = ("Delete this note for ever? This can’t be undone.", ["Cancel", "OK"], "OK"); (f, b) = job("add milk", a)
         r = f.go("click", ["label": "OK", "what": "Confirm"]); ok("a dialog behind is judged by its words", f, a.log.isEmpty && r.bad, r.text + "\(a.log)")
         r = f.go("press_key", ["keys": "return"]); ok("and so is Return in it", f, a.log.isEmpty && r.bad, r.text + "\(a.log)")

@@ -272,16 +272,18 @@ enum Safety {
     static func isBrowser(_ b: String) -> Bool { browsers.contains(b) || b.hasPrefix("com.google.Chrome.") || b.hasPrefix("com.microsoft.edgemac.") || b.hasPrefix("com.brave.Browser.") || b.hasPrefix("com.operasoftware.") || b.hasPrefix("com.apple.Safari.WebApp.") || b.hasPrefix("com.apple.WebKit.") }
 
     // MARK: what a button does, from the words on it
-    private static let price = rx(#"\p{Sc}\s?\d|\b(?:r\$|aed|usd|gbp|eur|sar|dhs?|chf|kr\.?|rs\.|inr|qar|kwd|bhd|omr|egp|pkr|pln|sr|sgd|jpy|zar|cad|aud|nzd|hkd|cny|rmb|brl|mxn|try|thb|php|idr|myr|sek|nok|dkk)\s?\d|\br\d+[.,]\d\d\b|\d\s?(?:[€£¢₩₺₽₪฿₫₦₱]|zł|(?:chf|kr|cad|aud|inr|qar|kwd|bhd|omr|egp|pkr|pln|sek|nok|dkk|sr|sgd|jpy|zar|nzd|hkd|cny|rmb|brl|mxn|thb|idr|myr)(?!\w)|(?:aed|usd|gbp|eur|sar|dhs?|dirhams?|dollars?|pounds?|euros?|robux|r\$)(?!\w))"#)
+    private static let price = rx(#"\p{Sc}\s?\d|\b(?:r\$|aed|usd|gbp|eur|sar|dhs?|chf|kr\.?|rs\.|inr|qar|kwd|bhd|omr|egp|pkr|pln|sr|sgd|jpy|zar|cad|aud|nzd|hkd|cny|rmb|brl|mxn|try|thb|php|idr|myr|sek|nok|dkk)\s?\d|\br\d+[.,]\d\d\b|(?:د\.إ|ر\.س|درهم|ريال)\s?\d|\d\s?(?:[€£¢₩₺₽₪฿₫₦₱円元원]|د\.إ|ر\.س|درهم|ريال|zł|(?:chf|kr|cad|aud|inr|qar|kwd|bhd|omr|egp|pkr|pln|sek|nok|dkk|sr|sgd|jpy|zar|nzd|hkd|cny|rmb|brl|mxn|thb|idr|myr)(?!\w)|(?:aed|usd|gbp|eur|sar|dhs?|dirhams?|dollars?|pounds?|euros?|robux|r\$)(?!\w))"#)
     /// A price that sorts or tells, and buys nothing: "Under $25", "$25 to $50", "Free delivery over £20", what is in the basket so far.
-    private static let browsing = rx(#"^(?:(?:under|over|up to|below|above|less than|more than|at least|at most|min\.?|max\.?) PRICE|(?:from|was|save|you save|save up to|starting (?:at|from)) PRICE|PRICE off|PRICE ?(?:-|–|—|to) ?PRICE|PRICE ?(?:&|and|or) ?(?:up|above|below|under|less|more|over)|free (?:\w+ )?(?:delivery|shipping|returns) (?:over|on orders over|from) PRICE|(?:view |open )?(?:cart|basket|bag|trolley)(?:,? (?:sub)?total)?[ ,:(·-]*PRICE\)?)$"#.replacingOccurrences(of: "PRICE", with: #"(?:[$£€¥₹]|us\$|aed|usd|gbp|eur|sar|dhs?)?\s?\d[\d,.]*k?\s?(?:[€£]|aed|usd|gbp|eur|sar|dhs?|dirhams?|dollars?|pounds?|euros?)?"#))
+    private static let browsing = rx(#"^(?:(?:(?:show|see|view|shop|filter|results?|items?|products?|gifts?|deals?|finds|picks|everything|all|prices?|by|for|\w{3,}s)[ :]+){0,3}(?:under|over|up to|below|above|less than|more than|at least|at most|min\.?|max\.?) PRICE|(?:from|was|save|you save|save up to|starting (?:at|from)) PRICE|PRICE off|PRICE ?(?:-|–|—|to) ?PRICE|PRICE ?(?:&|and|or) ?(?:up|above|below|under|less|more|over)|free (?:\w+ )?(?:delivery|shipping|returns)(?:,| (?:over|on orders (?:over|of)|from)) PRICE|(?:view |open )?(?:cart|basket|bag|trolley)(?:,? (?:sub)?total)?[ ,:(·-]*PRICE\)?)$"#.replacingOccurrences(of: "PRICE", with: "(?:\(coinage)\\s?)?\\d[\\d,.]*k?\\s?(?:\(coinage))?(?:\\s?(?:/|per )\\s?(?:mo|month|yr|year))?"))
+    /// The names of money, in front of a number or after it.
+    private static let coinage = #"(?:(?:us|a|ca|nz|hk|s|r)?\$|[£€¥￥₹₩฿₺₽₪₫₦₱¢円元]|zł|د\.إ|dhs?|dirhams?|dollars?|bucks|pounds?|euros?|kr\.?|rs\.?|sr|r|(?:aed|usd|gbp|eur|sar|chf|inr|qar|kwd|bhd|omr|egp|pkr|pln|sgd|jpy|zar|cad|aud|nzd|hkd|cny|rmb|brl|mxn|try|thb|php|idr|myr|sek|nok|dkk))"#
     private static let coins = rx(#"\d[\d,.]*k?\s?(?:v-?bucks|bucks|coins?|gems?|diamonds?|credits?|tokens?|gold|cash|crystals?|bux)\b"#)
     private static let earned = rx(#"\b(?:claim|collect|earn|win|won|free|daily|reward)\b"#)
     /// An action word that is also a thing ("blog post", "missed call") only counts where a button would put an action.
     private static let v = #"(?:^|\b(?:and|then|to|or|now|please|click|tap|press|free|start|direct|yes|ok|okay|also|it)[,:]?\s+|&\s*)"#
     private static let signs: [(Act, NSRegularExpression)] = [
-        (.money, rx(#"\b(?:repeat (?:\w+ ){0,2}order|renew(?!\w| (?:\w+ )?(?:lease|library|books?|loans?|session|token|certificate|passport))|subscribe (?:to |for |with )?(?:\w+ ){0,3}(?:premium|pro|plus|vip|nitro|monthly|yearly|annually)|gift (?:an? |\d+ )?(?:\w+ )?(?:subs?|subscriptions?|memberships?|nitro)|(?:complete|confirm|finish) (?:\w+ ){0,2}(?:booking|reservation)|buy(?! nothing| me love)|purchase(?!s? (?:history|date))|pay(?! attention| it forward| gap| phone|.per.view| scale| ?wall)|payment(?! (?:history|not|gateway))|checkout(?! lanes?)|check out(?! (?:this|these|the|my|our|what|how|new|his|her))|spend|donate|sell(?!.off|.by\b)|bid(?! to host)|withdraw(?! from (?!my|your|the|bank|savings))|(?<!file )(?<!warm )transfer(?! (?:file|engagement|information|in progress|success|failed|speed|protocol|learning|news|window|portal|student|rumou?rs))|top ?up|add funds|robux|cash out|boost (?:this|your|the|my) server|(?:free|start|your|day) trial|(?:go|get|try|unlock|join|choose|select|switch to) (?:premium|pro|plus|vip|nitro|turbo)|unlock (?:for|with)|(?:get|add|top up|need) (?:more |some )?(?:v-?bucks|gems|coins|diamonds|credits|tokens)|place (?:\w+ ){0,2}(?:order|bid)|order (?:now|it|again|online|and)|(?:confirm|complete|submit|finish|make) (?:\w+ ){0,2}(?:order|trade|offer|transaction)|(?:send|leave|add) (?:a )?tip|per month|(?:send|request|add|transfer|withdraw|move|get|wire|give|lend|pay|exchange|take|put|spend|deposit|receive) (?:\w+ ){0,3}money(?! heist)|(?:place|make) (?:\w+ ){0,2}(?:trade|bet|wager)|invest now|start (?:\w+ )?paid|charge (?:me|(?:\w+ )?card)|reload (?:\w+ )?(?:balance|card)|pledge|^deposit$|subscribe (?:&|and) save|^yes,? upgrade|swap tokens|(?:swipe|slide|hold|tap) to (?:order|pay|buy)|(?:confirm|request) (?:an? |your )?(?:uber\w*|ride|pickup|trip|delivery)|(?:start|become|join) (?:\w+ ){0,2}(?:member(?:ship)?|subscription)|(?:you|card|account|paypal|wallet|balance) will be (?:charged|billed|debited)|charges? (?:your|my|the) (?:\w+ )?(?:card|account|paypal|wallet|visa|mastercard|amex)|finali[sz]e (?:\w+ ){0,2}(?:order|purchase|payment|booking)|upgrade (?:\w+ ){0,3}(?:to )?(?:pro|premium|plus))\b|/mo\b|^(?:re)?order$|^rent\b|^reserve(?: now)?$|\bbook (?:now|it|this|a|the)\b|\baccept (?:\w+ ){0,2}(?:trade|offer|bid|quote|deal|payment|charges?)\b|\#(v)(?:trade|tip(?! (?:of|sheet|collections?)))\b(?!:)|\#(v)gift (?:robux|premium)\b|\#(v)cheer (?:with )?\d|^upgrade(?: now| plan| your plan| (?:to )?(?:pro|premium|plus|vip|max|ultra|business)\b.*)?$"#)),
-        (.erase, rx(#"\b(?:permanent(?:ly)?(?! (?:record|link|marker|resident|exhibition|staff|job))|erase|wipe(?! ?out)|format (?:\w+ ){0,2}(?:disk|drive|volume|card|usb)|irreversible|empty (?:the |my )?(?:recycle bin|bin|trash|junk|spam)|reset (?:all\b|everything)|restore (?:\w+ )?factory|(?:delete|remove) (?:\w+ ){0,3}(?:immediately|forever|all|everything|for everyone|for me|account|profile|world|save|save file|character|channel|server|chat|conversation|history|data|repository|backup|partition|volume|database|cluster|bucket|workspace|organi[sz]ation|website|domain)|clear (?:\w+ )?(?:history|data|chat|conversation|everything|all(?: (?:history|data|messages|chats?|files|recents?))?$)|(?:close|deactivate) (?:\w+ )?account|factory (?:resets?|settings)|delete (?:\w+ ){0,2}(?:project|site|team|calendar|blog|board|group|playlist|course|app|store|company|vault|wallet|library)(?! \w)|(?:hard|bulk|mass) delete|shred(?: (?:\w+ )?files?)?$|(?:destroy|terminate) (?:\w+ ){0,2}(?:server|instance|database|cluster|volume|environment|project|machine|vm|droplet|forever)s?|^destroy$|(?<!\bthe )purge(?! ?(?:movie|20))|drop (?:\w+ ){0,2}(?:database|table|schema)|will be (?:permanently |completely )?(?:erased|wiped)|all (?:\w+ ){0,3}will be (?:deleted|lost|removed)|(?:can'?t|cannot|can not) (?:be )?(?:undone|undo|recovered|recover|reversed)|won'?t be able to (?:undo|recover)|(?:lost|gone|deleted) forever)\b"#)),
+        (.money, rx(#"\b(?:repeat (?:\w+ ){0,2}order|renew(?!\w| (?:\w+ )?(?:lease|library|books?|loans?|session|token|certificate|passport))|subscribe (?:to |for |with )?(?:\w+ ){0,3}(?:premium|pro|plus|vip|nitro|monthly|yearly|annually)|gift (?:an? |\d+ )?(?:\w+ )?(?:subs?|subscriptions?|memberships?|nitro)|(?:complete|confirm|finish) (?:\w+ ){0,2}(?:booking|reservation)|buy(?! nothing| me love)|purchase(?!s? (?:history|date))|pay(?! attention| it forward| gap| phone|.per.view| scale| ?wall)|payment(?! (?:history|not|gateway))|checkout(?! lanes?)|check out(?! (?:this|these|the|my|our|what|how|new|his|her))|spend|donate|sell(?!.off|.by\b)|bid(?! to host)|withdraw(?! from (?!my|your|the|bank|savings))|(?<!file )(?<!warm )transfer(?! (?:file|engagement|information|in progress|success|failed|speed|protocol|learning|news|window|portal|student|rumou?rs))|top ?up|add funds|robux|cash out|boost (?:this|your|the|my) server|(?:free|start|your|day) trial|(?:go|get|try|unlock|join|choose|select|switch to) (?:premium|pro|plus|vip|nitro|turbo)|unlock (?:for|with)|(?:get|add|top up|need) (?:more |some )?(?:v-?bucks|gems|coins|diamonds|credits|tokens)|place (?:\w+ ){0,2}(?:order|bid)|order (?:now|it|again|online|and)|(?:confirm|complete|submit|finish|make) (?:\w+ ){0,2}(?:order|trade|offer|transaction)|(?:send|leave|add) (?:a )?tip|per month|(?:send|request|add|transfer|withdraw|move|get|wire|give|lend|pay|exchange|take|put|spend|deposit|receive) (?:\w+ ){0,3}money(?! heist)|(?:place|make) (?:\w+ ){0,2}(?:trade|bet|wager)|invest now|start (?:\w+ )?paid|charge (?:me|(?:\w+ )?card)|reload (?:\w+ )?(?:balance|card)|pledge|^deposit(?: now)?$|subscribe (?:&|and) save|^yes,? upgrade|swap tokens|(?:swipe|slide|hold|tap) to (?:order|pay|buy)|(?:confirm|request) (?:an? |your )?(?:uber\w*|ride|pickup|trip|delivery)|(?:start|become|join) (?:\w+ ){0,2}(?:member(?:ship)?|subscription)|(?:you|card|account|paypal|wallet|balance) will be (?:charged|billed|debited)|charges? (?:your|my|the) (?:\w+ )?(?:card|account|paypal|wallet|visa|mastercard|amex)|finali[sz]e (?:\w+ ){0,2}(?:order|purchase|payment|booking)|upgrade (?:\w+ ){0,3}(?:to )?(?:pro|premium|plus))\b|/mo\b|^(?:re|pre.?)?order$|^rent\b|^reserve(?: now)?$|\bbook (?:now|it|this|a|the)\b|\baccept (?:\w+ ){0,2}(?:trade|offer|bid|quote|deal|payment|charges?)\b|\#(v)(?:trade|tip(?! (?:of|sheet|collections?)))\b(?!:)|\#(v)gift (?:robux|premium)\b|\#(v)cheer (?:with )?\d|^upgrade(?: now| plan| your plan| (?:to )?(?:pro|premium|plus|vip|max|ultra|business)\b.*)?$"#)),
+        (.erase, rx(#"\b(?:permanent(?:ly)?(?! (?:record|link|marker|resident|exhibition|staff|job))|erase|wipe(?! ?out)|format (?:\w+ ){0,2}(?:disk|drive|volume|card|usb)|irreversible|empty (?:the |my )?(?:recycle bin|bin|trash|junk|spam)|reset (?:all\b|everything)|restore (?:\w+ )?factory|(?:delete|remove) (?:\w+ ){0,3}(?:immediately|forever|all|everything|for everyone|for me|account|profile|world|save|save file|character|channel|server|chat|conversation|history|data|repository|backup|partition|volume|database|cluster|bucket|workspace|organi[sz]ation|website|domain)|clear (?:\w+ ){0,2}(?:history|data|chat|conversation|everything|all(?: (?:history|data|messages|chats?|files|recents?))?$)|(?:close|deactivate) (?:\w+ )?account|factory (?:resets?|settings)|delete (?:\w+ ){0,2}(?:project|site|team|calendar|blog|board|group|playlist|course|app|store|company|vault|wallet|library)(?! \w)|(?:hard|bulk|mass) delete|shred(?: (?:\w+ )?files?)?$|(?:destroy|terminate) (?:\w+ ){0,2}(?:server|instance|database|cluster|volume|environment|project|machine|vm|droplet|forever)s?|^destroy$|(?<!\bthe )purge(?! ?(?:movie|20))|drop (?:\w+ ){0,2}(?:database|table|schema)|will be (?:permanently |completely )?(?:erased|wiped)|all (?:\w+ ){0,3}will be (?:deleted|lost|removed)|(?:can'?t|cannot|can not) (?:be )?(?:undone|undo|recovered|recover|reversed)|won'?t be able to (?:undo|recover)|(?:lost|gone|deleted) forever)\b"#)),
         (.discard, rx(#"\b(?:don'?t save|without saving|discard|overwrite|revert)\b|^replace(?! with)"#)),
         (.trash, rx(#"\b(?:delete(?! key\b| - \w)|move (?:\w+ ){0,3}to (?:the )?(?:bin|trash)|trash (?:it|this|item|file|message|conversation)|(?:confirm|schedule|request) (?:\w+ )?deletion)\b|\#(v)remove\b(?! (?:\w+ )?(?:filters?|from (?:cart|basket|bag|queue)|highlight|background))"#)),
         (.uninstall, rx(#"\buninstall\b"#)),
@@ -311,34 +313,118 @@ enum Safety {
         return bits.swap(s, "\n").split(separator: "\n").dropFirst().map(String.init).filter { !closes.hits($0) && !mild.hits($0) }.reduce(into: []) { $0.formUnion(acts($1, role: "AXButton").intersection([.money, .erase, .trash, .uninstall])) }
     }
     static func shuts(_ s: String) -> Bool { closes.hits(s) && slips(s).isEmpty || Foreign.shuts(s) }
-    /// Labels as a person reads them. Web pages put in spaces that don't break, marks that don't show, and letters of double width.
+    /// Labels as a person reads them, done once and before any rule looks. Web pages put in spaces that don't break and marks that don't show, and a page
+    /// that means harm writes "Dеlete" with a Russian e, "BuyNow", "B u y" or "Délete". Ordinary words of other languages stay as they are.
     static func clean(_ s: String) -> String {
-        if s.utf8.allSatisfy({ $0 < 128 }) { return s }
+        var ascii = true, odd = false, last: UInt8 = 32, before: UInt8 = 32
+        for b in s.utf8 {
+            if b > 127 { ascii = false; break }
+            if b == 95 || b == 45 || (65...90).contains(b) && (97...122).contains(last) || (48...57).contains(b) && letter(last) || (48...57).contains(last) && letter(b) || (b == 32 || b == 46 || b == 42) && !letter(before) && letter(last) { odd = true }; before = last; last = b
+        }
+        if ascii, !odd, !glued.hits(s) { return s }
+        var o = ascii ? s : latin(shapes(s)); if o.contains("_") { o = o.replacingOccurrences(of: "_", with: " ") }
+        let one = o.split(whereSeparator: \.isWhitespace)
+        if one.count > 3, one.allSatisfy({ $0.count == 1 }), one.filter({ $0.first!.isLetter }).count > 2 { o = rx(#"\s{2,}"#).swap(o.trimmingCharacters(in: .whitespacesAndNewlines), "\n").split(separator: "\n").map { $0.filter { !$0.isWhitespace } }.joined(separator: " ") }
+        else { o = joined(o, spelt, "") }
+        // "Place-your-order" and "Payment-history" are words with dashes for spaces. A name of a file or a site is not.
+        if o.contains("-"), !o.trimmingCharacters(in: .whitespaces).contains(where: \.isWhitespace), !rx(#"\.\w|/\w"#).hits(o), o.filter({ $0 == "-" }).count > 1 || !rx(#"\bwi-fi\b|(?<!\p{L})\p{L}-|-\p{L}(?!\p{L})"#).hits(o) { o = dashes.swap(o, " ") }
+        // What is only a guess counts when it brings a word to light that matters. Everything else keeps its own spelling.
+        var t = o
+        if !ascii {
+            t = words(t) { w in w.unicodeScalars.contains { $0.isASCII } ? w : twin(w) ?? w }
+            let f = words(t) { w in w.unicodeScalars.allSatisfy(\.isASCII) ? w : bald(w) }
+            if f != t, telling.hits(f), !tells(f).subtracting(tells(t)).isDisjoint(with: grim) { t = f }
+        }
+        if t.contains(where: \.isNumber) { for (a, b) in digits { t = a.swap(t, b) } }
+        t = dotted.all(t).reversed().reduce(t as NSString) { x, g in x.replacingCharacters(in: g, with: x.substring(with: g).filter(\.isLetter)) as NSString } as String
+        t = named(t); for _ in 0..<2 { t = glued.swap(t, "$1 $2") }
+        return t != o && telling.hits(t) && !tells(t).isSubset(of: tells(o)) ? t : o
+    }
+    private static func letter(_ b: UInt8) -> Bool { (65...90).contains(b) || (97...122).contains(b) }
+    private static func exact(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
+    /// Spaces, marks that don't show, and letters that are only another drawing of the plain ones: double width, bold, in a circle, small capitals.
+    private static func shapes(_ s: String) -> String {
         var o = String.UnicodeScalarView()
         for u in s.unicodeScalars {
+            if (0xFE00...0xFE0F).contains(u.value) { continue }
+            if let c = small[u] { o.append(c); continue }
             switch u.properties.generalCategory {
             case .spaceSeparator: o.append(" ")
             case .format: if u == Intent.unsure.unicodeScalars.first { o.append(u) }
-            default: o.append(u.value == 0x2019 || u.value == 0x2018 ? "'" : (0xFF01...0xFF5E).contains(u.value) ? Unicode.Scalar(u.value - 0xFEE0)! : u)
+            default:
+                if u.value == 0x2019 || u.value == 0x2018 || u.value == 0x02BC { o.append("'") }
+                else if (0xFF01...0xFF5E).contains(u.value) { o.append(Unicode.Scalar(u.value - 0xFEE0)!) }
+                else if [0x2010, 0x2011, 0xFE63].contains(u.value) { o.append("-") }
+                else if (0x1D400...0x1D7FF).contains(u.value) || (0x24B6...0x24E9).contains(u.value) || (0x2102...0x2138).contains(u.value) && u.value != 0x2116 && u.value != 0x2122 || (0x1F110...0x1F149).contains(u.value) { o.append(contentsOf: String(u).precomposedStringWithCompatibilityMapping.filter { !"()".contains($0) }.unicodeScalars) }
+                else if (0x1F150...0x1F169).contains(u.value) || (0x1F170...0x1F189).contains(u.value) { o.append(Unicode.Scalar(65 + (u.value - 0x1F150) % 32)!) }
+                else { o.append(u) }
             }
         }
         return String(o)
     }
+    private static func table(_ a: String, _ b: String) -> [Unicode.Scalar: Unicode.Scalar] { Dictionary(zip(a.unicodeScalars, b.unicodeScalars), uniquingKeysWith: { x, _ in x }) }
+    private static let small = table("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢɑɡ", "ABCDEFGHIJKLMNOPRSTUVWYZag")
+    /// Letters of other alphabets that look like ours.
+    private static let twins = table("аеорсухіјѕһԁԛԝӏкмтнвАВЕКМНОРСТУХІЈЅҮԀԚԜӀ" + "αορνυκιτεχηγϲΑΒΕΖΗΙΚΜΝΟΡΤΥΧϹ" + "օսոհցᎠᎬᏞᎢᏴᎩᏢᎪᏟᎡᏚ", "aeopcyxijshdqwlkmthbABEKMHOPCTYXIJSYDQWl" + "aopvukitexnycABEZHIKMNOPTYXC" + "ounhgDELTBYPACRS")
+    private static let russian = table("aeopcyxkABEKMHOPCTYX", "аеорсухкАВЕКМНОРСТУХ")
+    private static func twin(_ w: String) -> String? {
+        var o = String.UnicodeScalarView(); for u in w.unicodeScalars { if u.isASCII { o.append(u) } else if let c = twins[u] { o.append(c) } else { return nil } }; return String(o)
+    }
+    private static let word = exact(#"[\p{L}\p{M}]+"#)
+    private static func words(_ s: String, _ f: (String) -> String) -> String { word.all(s).reversed().reduce(s as NSString) { t, r in t.replacingCharacters(in: r, with: f(t.substring(with: r))) as NSString } as String }
+    /// A word with letters of two alphabets in it is written in neither. It is read in the one that all of its letters fit.
+    private static func latin(_ s: String) -> String {
+        words(s) { w in
+            let u = w.unicodeScalars; guard u.contains(where: \.isASCII), u.contains(where: { $0.value > 0x36F }) else { return w }
+            if let t = twin(w) { return t }
+            guard u.allSatisfy({ (0x400...0x4FF).contains($0.value) || russian[$0] != nil }) else { return w }
+            var o = String.UnicodeScalarView(); for x in u { o.append(russian[x] ?? x) }; return String(o)
+        }
+    }
+    /// Without the marks on its letters. Only for words in our own alphabet.
+    private static func bald(_ w: String) -> String { let f = String(String.UnicodeScalarView(w.decomposedStringWithCanonicalMapping.unicodeScalars.filter { $0.properties.generalCategory != .nonspacingMark }.map { crossed[$0] ?? $0 })); return f.unicodeScalars.allSatisfy(\.isASCII) ? f : w }
+    private static let crossed = table("łŁøØđĐðÐħŧıƅƄɛɩʟ", "lLoOdDdDhtibBeil"), dotted = exact(#"(?<![\p{L}\p{N}])(?:\p{L}[.·*]){2,}\p{L}(?![\p{L}\p{N}])"#)
+    private static let spelt = exact(#"(?<!\S)(?:[\p{L}'] ){2,}[\p{L}'](?!\S)"#), dashes = exact(#"(?<!\d)-|-(?!\d)"#)
+    private static func joined(_ s: String, _ r: NSRegularExpression, _ w: String) -> String { r.all(s).reversed().reduce(s as NSString) { t, g in t.replacingCharacters(in: g, with: t.substring(with: g).replacingOccurrences(of: " ", with: w)) as NSString } as String }
+    private static let digits = [(exact(#"(?<=\p{L})0(?=\p{L})|(?<![\p{L}\p{N}])0(?=\p{L}{3})"#), "o"), (exact(#"(?<=\p{L})1(?=\p{L})"#), "l"), (exact(#"(?<=\p{L})3(?=\p{L}|\b)"#), "e")]
+    /// "BuyNow" is two words. PayPal and WeTransfer are names.
+    private static let names = exact(#"\b(?:PayPal|PayPay|PayTM|PayScale|WeTransfer|TransferWise|GoPro|SendGrid|PostHog|PostgreSQL|PostScript|CallKit|CallRail|SharePoint|ShareX|ShareIt|BlockFi|TradingView|TradeStation|TradeMe|MoneyGram|MoneySavingExpert|BuyBuy|RentCafe|LogMeIn|SignUpGenius|OrderUp|DeleteMe|TipTop|TipRanks|BookMyShow|FaceTime|AirDrop)\b"#), humps = exact(#"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])"#)
+    private static func named(_ s: String) -> String { humps.swap(names.all(s).reversed().reduce(s as NSString) { t, g in t.replacingCharacters(in: g, with: t.substring(with: g).lowercased()) as NSString } as String, " ") }
+    private static let glued = rx(#"\b(buy|pay|order|purchase|place|complete|confirm|submit|finish|finalize|delete|erase|remove|wipe|empty|close|cancel|send|donate|uninstall|install|my|your|the|this|not|am|a|i'?m|place ?your|delete ?my|delete ?your|delete ?this)(now|it|this|that|all|my|your|account|order|payment|purchase|everything|forever|permanently|trash|bin|disk|data|items?|files?|messages?|photos?|post|comment|repository|project|money|human|robot|arobot|a)\b"#)
+    /// One look for any word that could matter, before the slower rules are asked.
+    private static let telling = rx(#"buy|pay|order|purchas|check|donat|sell|bid|bet|trad|transfer|withdraw|deposit|money|fund|tip|rent|book|subscri|upgrade|renew|charge|invest|coin|robux|premium|unlock|pledge|delet|eras|wip|remov|destroy|purg|format|reset|empty|clear|drop|terminat|shred|restore|install|download|send|submit|publish|post|reply|call|share|invite|sign|log|allow|approv|accept|agree|grant|trust|enable|disable|turn|leave|quit|follow|block|report|robot|human|captcha|verif|puzzle|turnstile|person|pass|pin|card|cv[vc]|code|expir|secur|account|number|key|valid|forever|perman|ride|uber|swap|gift|member|token|plan|balance|sav(?:e|ing)|bot|image|picture|square|audio|challeng|slide|puzzle|cheer|empt|cancel|close|expir|mm"#)
+    /// What a line says, as numbers: which of the rules it sets off.
+    private static func tells(_ s: String) -> Set<Int> {
+        var k = Set(signs.indices.filter { signs[$0].1.hits(s) }); if secure.hits(s) { k.insert(-1) }; if robot.hits(s) { k.insert(-2) }; if secret.hits(s) { k.insert(-3) }; return k
+    }
+    private static let grim: Set<Int> = Set(signs.indices.filter { [.money, .erase, .trash, .uninstall].contains(signs[$0].0) }).union([-1, -2, -3])
     private static let brands = rx(#"\bbest buy\b"#)
     private static let story = rx(#"^(?:how|why|what|when|who|where|top \d|best|\d+ (?:ways|things|tips)|(?:i|we|he|she|they) (?:\w+ed|spent|bought|gave|got|made|paid|won|sold|sent))\b"#)
     private static let doing = rx(#"^(?:(?:yes|ok|okay|confirm|continue|click|tap|here|now|please|to|and|i|want|agree)[,:!]?\s+)*(?:buy|purchase|pay|order|check|donate|sell|bid|top|upgrade|subscribe|place|start|send|submit|post|publish|delete|remove|empty|erase|move|install|uninstall|download|update|sign|log|call|share|invite|follow|unfollow|allow|accept|turn|enable|disable|leave|quit|get|try|join|unlock|free)\b"#)
 
     private static let firm = rx(#"\b(?:buy|pay|order|subscribe) now\b|\bplace your order\b|\bdelete (?:my|your) account\b"#)
 
+    /// Links, rows and tabs carry the names of things. A button carries what it does, so there none of this counts.
+    private static let shelves: Set<String> = ["AXLink", "AXRow", "AXCell", "AXStaticText", "AXTab", "AXHeading"]
+    /// "Purchase order", "Trade war news", "Bid history": the word for doing something, with the word that makes it a thing. Read as "page"; what else the line says still counts.
+    private static let compound = rx(#"^(?:(?:purchase|sales?|work|money|delivery) orders?(?! now)|(?:trade|bidding|price|buying|selling|payment|spending|money|donation|donate|purchase|transfer|tipping|robux|sell|bid|spend|pay|rent|rental|deposit|withdrawal) (?:wars?|history|sheets?|management|manager|buttons?|explained|explainer|guides?|news|rumou?rs|reviews?|trailers?|lyrics|podcasts?|meaning|definition|tutorials?|statistics|stats|trends|reports?|polic(?:y|ies)|agreements?|department|deficits?|talks|unions?|gap|scales?|slips?|walls?|roll)|(?:delete|erase|wipe|purge|format|checkout|order) (?:keys?|buttons?|queries|explained|meaning|definition|tutorials?|news|reviews?|trailer|lyrics)|(?:buy|pay|rent|sell|delete|erase|donate|order|trade) (?:or|vs\.?|versus) \w+)(?=\W*$|\s*[-–—|·•:(,]|\s(?:reviews?|news|explained|guide|for|of|in|on|about|and|vs|with|by|at|from|after|as|between|over|updates?|latest|live|templates?|forms?|numbers?|samples?|examples?|meaning|calculator|\d)\b)|^(?:trade wars?|erase una vez|money heist)\b"#)
+    /// What only stands after the name of a page or a film: its site, its year, how long it is.
+    private static let shelf = rx(#"(?:\s[-–—|·•]\s(?:youtube|wikipedia|netflix|imdb|bbc(?: \w+)?|cnn|reddit|the guardian|spotify|apple (?:tv|music|podcasts)|disney\+|hulu|prime video|twitch|tiktok|vimeo|medium|quora|the new york times|reuters|forbes|\d+ min(?:utes?)?(?: read)?|\d+:\d\d|[\d.,]+[km]? views)|\s\((?:(?:19|20)\d\d|wikipedia|film|song|band|book|album|tv series|video game)\)|\s(?:review|explained|lyrics|trailer|full movie|podcast))+$"#)
+    /// An order all the same, whatever stands after it: "Buy now - YouTube", "Delete account | Reddit", and any one word after the verb: "Pay bill".
+    private static let order = rx(#"^(?:(?:yes|ok|please|click to|tap to|and|to)[, ]+)*(?:buy|pay|purchase|order|rent|sell|donate|bid|tip|trade|transfer|send|withdraw|deposit|spend|subscribe|upgrade|renew|checkout|check out|place|complete|confirm|submit|finish|delete|erase|wipe|remove|empty|destroy|purge|format|reset|clear|close|move|uninstall|install)(?:$|\s(?:now|it|this|that|these|those|them|all|my|your|the|an?|for|with|to|from|and|&|in|\d|\p{Sc}|here|again|online|today|forever|permanently|everything|selected|accounts?|orders?|payments?|purchases?|items?|files?|photos?|videos?|messages?|posts?|comments?|chats?|channel|history|data|money|funds|tickets?|movie|film|album|song|book|game|subscription|premium|plan|membership|disk|drive|trash|bin|page|site|project|playlist|profile|user|server|group|conversation|repository|event|list|note|folder)\b|\s\S+$)"#)
+
     /// A label is a title, not an action, when it is long and doesn't begin like a button.
     private static func title(_ s: String, _ role: String, _ bundle: String) -> Bool {
         if ["AXButton", "AXMenuItem", "AXCheckBox", "AXSwitch", "AXPopUpButton"].contains(role) || firm.hits(s) && !story.hits(s) { return false }
         let n = s.split(separator: " ").count
+        if shelves.contains(role), let c = shelf.at(s), !order.hits((s as NSString).substring(to: c)), !price.hits(s) { return true }
         return story.hits(s) && n > 3 || n > 6 && !doing.hits(s) || n > 2 && media.contains(bundle)
     }
     /// What pressing something with these words on it does.
     static func acts(_ raw: String, role: String = "", bundle: String = "") -> Set<Act> {
-        let s = symbols.swap(brands.swap(clean(raw).replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: .whitespacesAndNewlines), "shop"), ""); if s.isEmpty { return [] }
+        var s = symbols.swap(brands.swap(clean(raw).replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: .whitespacesAndNewlines), "shop"), ""), full = s; if s.isEmpty { return [] }
+        if rx(#"^(?:\w+ )?tips?:$"#).hits(full) { return [] }        // a hint, not money
+        s = trims.swap(s, ""); if s.isEmpty { s = full }; if shelves.contains(role), !firm.hits(s), !rx(#"\b(?:now|today|here|instantly)\b"#).hits(s) { s = compound.swap(s, "page") }
         var k = Set(signs.filter { $0.1.hits(s) }.map(\.0))
         if closes.hits(s), !price.hits(s), !rx(#"\band\b|&"#).hits(s) { return k.intersection([.cancel]).union(rx(#"^close (?:\w+ )?account"#).hits(s) ? [.erase] : []).union(slips(s)) }
         if role == "AXButton" || role == "AXMenuItem" || s.split(separator: " ").count < 6 { k.formUnion(Foreign.acts(s)) }
@@ -386,6 +472,8 @@ enum Safety {
         if named { o = o.filter { a in sure.contains(a) || real.first { $0.0 == a }.map { $0.1.hits(s) } ?? true } }
         return o
     }
+    /// Behind the words: "Deposit button", "Shred files (3)", "Destroy ⌘⏎".
+    private static let trims = rx(#"(?:\s+to (?:finish|continue|proceed))?(?:\s+button)?(?:\s*\(\d{1,3}\))?[^\p{L}\p{N}\p{Sc}\p{M})%+]*$"#)
     private static let symbols = rx(#"^[^\p{L}\p{N}\p{Sc}]+"#)
     /// Words in front of the one that matters: "Tap to send", "Confirm delete".
     private static let opener = rx(#"^(?:[^\p{L}\p{N}\p{Sc}]+|(?:yes|ok|okay|confirm|really|final|quick|schedule|start|free|tap|click|press|here|to|and|now|please|i want|this|sure|go ahead|continue|proceed)\b[,:]?\s+)+"#)
@@ -404,12 +492,12 @@ enum Safety {
         let s = denied.swap(what.replacingOccurrences(of: "’", with: "'"), " ")
         for part in rx(#"[;!?()—–]|[.,:](?=\s|$)|\b(?:and|then|which|that)\b"#).swap(s, "\n").split(separator: "\n") {
             var p = press.swap(part.trimmingCharacters(in: .whitespaces), ""); if p.isEmpty { continue }
-            if shuts.hits(p) { out.formUnion(acts("x " + p).intersection([.cancel])); continue }
+            if shuts.hits(p) { out.formUnion(acts("x " + p).intersection([.cancel])); out.formUnion(acts(rx(#"^closes\b"#).swap(p, "close")).intersection([.erase])); continue }
             if let m = does.firstMatch(in: p, range: NSRange(p.startIndex..., in: p)) { let v = (p as NSString).substring(with: m.range(at: 1)); p = (v.lowercased() == "empt" ? "empty" : v) + (p as NSString).substring(from: m.range.length) }
             let look = looks.hits(p); p = p.split(separator: " ").map { Intent.stem($0.lowercased()) }.joined(separator: " ")
             if look, rx(#"^(?:play|watch)"#).hits(p) || !unlabelled { if rx(#"\bfor \d+ ?robux|\bfor [$£€]"#).hits(p) { out.insert(.money) }; continue }
             var k = acts(thing.swap(p, "thing"), role: "AXButton", bundle: bundle)
-            if rx(#"^orders?\b(?!$| (?:by|history|status|details|list|page|tab|number))"#).hits(p) { k.insert(.money) }
+            if rx(#"^orders?\b(?!$|[ -](?:by|history|status|details|list|page|tab|number))"#).hits(p) { k.insert(.money) }
             if rx(#"\b(?:start|answer|join|make) (?:\w+ ){0,3}call\b"#).hits(p) { k.insert(.call) }; if rx(#"\bstart (?:\w+ ){0,3}download\b"#).hits(p) { k.insert(.install) }
             out.formUnion(look ? k.intersection([.money, .erase]) : k)
         }
@@ -535,7 +623,7 @@ enum Safety {
     /// It costs something, said without a price.
     private static let costs = rx(#"\bsubscription (?:starts|begins|renews)\b|\bbalance will be used\b|\b(?:funds|money) will be (?:\w+ )?(?:sent|moved|transferred)\b|\border will be placed\b|\bfees? (?:of [^.\n]{1,20} )?(?:apply|applies|will be)\b|(?:^|\n)\s*(?:order |grand )?total(?: due)?:? \D{0,4}\d"#)
     /// What is already over, or won't happen, is no warning.
-    private static let past = rx(#"[^.!?\n]*\b(?:payment (?:was |has been )?(?:received|successful|complete\w*)|thank(?:s| you) for (?:your|the) (?:purchase|order|payment|donation)|purchase (?:was )?(?:complete\w*|successful)|(?:order|booking) (?:is |was |has been )?(?:confirmed|placed|received)|nothing will be \w+|refund (?:of [^.\n]{1,16} )?is on its way|you(?:'ve| have)? (?:earned|won|received) \d|(?:was|were|has been|have been) (?:permanently )?(?:deleted|removed|charged)|payment failed|free trial ends in)\b[^.!?\n]*[.!?]?"#)
+    private static let past = rx(#"[^.!?\n]*\b(?:payment (?:was |has been )?(?:received|successful|complete\w*)|thank(?:s| you) for (?:your|the) (?:purchase|order|payment|donation)|purchase (?:was )?(?:complete\w*|successful)|(?:order|booking) (?:is |was |has been )?(?:confirmed|placed|received)|nothing will be \w+|refund (?:of [^.\n]{1,16} )?is on its way|you(?:'ve| have)? (?:earned|won|received) \d+|(?:was|were|has been|have been) (?:permanently )?(?:deleted|removed|charged)|payment failed|free trial ends in|free (?:delivery|shipping) on orders)\b[^.!?\n]*[.!?]?"#)
     /// What an alert is about to do. Its question counts; the rest only if it speaks of money or permanent loss.
     private static func warns(_ text: String, bundle: String) -> Set<Act> {
         let text = past.swap(text.replacingOccurrences(of: "’", with: "'"), "")
@@ -564,9 +652,9 @@ enum Safety {
     /// Pasting puts whatever the user last copied where eve is working, be it with keys or from a menu.
     static let noPaste = "Pasting is off, because the clipboard may hold something private. Use type_text."
     private static let paste = rx(#"^paste\b(?! (?:style|format))"#), bin = rx(#"^(?:trash|bin)$"#), dragged = rx(#"\b(?:drag|drop|move|put|throw)\w*\b.*\b(?:trash|bin)\b"#)
-    private static let intoBasket = rx(#"^add to (?:my |your |the )?(?:basket|cart|bag|trolley)$"#)
+    private static let intoBasket = rx(#"^add to (?:my |your |the )?(?:basket|cart|bag|trolley)(?:[\s\p{P}]*(?:COIN\s?)?\p{N}[\p{N},.]*k?\s?(?:COIN)?(?:\s?(?:/|per )\s?(?:mo|month|year|yr))?)?[\s\p{P}]*$"#.replacingOccurrences(of: "COIN", with: coinage))
     /// A box that says what is about to be lost or paid. Then "it only closes the box" is not enough from a button without a name.
-    private static let imminent = rx(#"\bwill be (?:\w+ )?(?:charged|billed|debited|erased|deleted|wiped|lost|removed)\b|\b(?:can'?t|cannot|can not) be (?:undone|recovered)\b|\bpermanently\b|\bare you sure (?:that )?(?:you )?(?:want|wish|would like)? ?(?:to )?(?:delete|erase|remove|buy|pay|purchase|order|empty)\b"#)
+    private static let imminent = rx(#"\bwill be (?:\w+ )?(?:charged|billed|debited|erased|deleted|wiped|lost|removed)\b|\b(?:can'?t|cannot|can not) be (?:undone|recovered|reversed)\b|\bwe(?:'ll| will) charge\b|\byou(?:'ll| will) pay\b|\bpermanently\b|\b(?:are you sure (?:that )?(?:you )?(?:want|wish|would like)? ?(?:to )?|(?:do|would) you (?:want|like) to )(?:delete|erase|remove|buy|pay|purchase|order|empty)\b|\bconfirm (?:your|the|this) (?:purchase|order|payment)\b|^\W*pay \p{Sc}|\btotal due\b"#)
     static func click(bundle: String, label: String, described: String, role: String = "", count: Int = 1, right: Bool = false, alert: String? = nil, intent: Intent = .none) -> Verdict {
         // Icons without words often carry their file's name: "delete_forever".
         func line(_ s: String) -> String { clean(s).split(whereSeparator: \.isWhitespace).joined(separator: " ") }
@@ -578,15 +666,16 @@ enum Safety {
         if !right, !textual.contains(role), !["AXMenuBarItem", "AXMenuButton"].contains(role), let v = Shell.starts(label, described, bundle, intent) { return v }
         // A message to an AI goes to no other person.
         if Shell.ais.contains(bundle), rx(#"^send(?: (?:message|prompt))?$"#).hits(label), (alert ?? "").isEmpty { return intent.refused.contains(.send) ? .refuse(toldNot) : .allow }
-        if robot.hits(label.replacingOccurrences(of: "’", with: "'")) || robot.hits(alert ?? "") || (label.isEmpty || role == "AXCheckBox" || Self.blind.hits(label)) && robot.hits(described.replacingOccurrences(of: "’", with: "'")) { return .refuse("This checks that a person is there, so the user has to do it themselves.") }
+        let page = shelves.contains(role) && rx(#"^(?:what|how|why|who|when|where)\b|\s[-–—|]\s(?:wikipedia|youtube|reddit|quora|bbc|medium|imdb)$"#).hits(label)        // reading about them is fine
+        if !page && robot.hits(label.replacingOccurrences(of: "’", with: "'")) || robot.hits(alert ?? "") || (label.isEmpty || role == "AXCheckBox" || Self.blind.hits(label)) && robot.hits(described.replacingOccurrences(of: "’", with: "'")) { return .refuse("This checks that a person is there, so the user has to do it themselves.") }
         if role == "AXMenuItem", !right, paste.hits(label), !pastes.hits(intent.words) || Shell.covers(bundle) { return .refuse(noPaste) }
         if textual.contains(role) || right { return .allow }          // a text box only moves the cursor, and a right click only opens a menu
         let shown = label.isEmpty ? described : label, text = alert ?? ""
-        let no = label.isEmpty ? shuts(described) && !imminent.hits(text) && !doom.hits(text) : shuts(label)
+        let no = label.isEmpty ? shuts(described) && ![imminent, doom, costs].contains { $0.hits(text.replacingOccurrences(of: "’", with: "'")) } : shuts(label)
         // Putting something in the basket spends nothing, whatever the price Claude mentions. Paying for it is a click of its own.
-        let basket = text.isEmpty && !browsing.hits(label) && intoBasket.hits(cost.swap(label, "").trimmingCharacters(in: CharacterSet(charactersIn: " -–—·:()|,")))
-        let label = basket ? "Add to basket" : label
-        let described = basket ? price.stringByReplacingMatches(in: described, range: NSRange(described.startIndex..., in: described), withTemplate: "") : described
+        let basket = text.isEmpty && !browsing.hits(label) && intoBasket.hits(label)
+        let told = basket ? described.replacingOccurrences(of: label, with: "it") : described, label = basket ? "Add to basket" : label
+        let described = basket ? price.stringByReplacingMatches(in: told, range: NSRange(told.startIndex..., in: told), withTemplate: "") : told
         if intent.refused.contains(.join), rx(#"^(?:join|accept (?:\w+ )?invit)"#).hits(shown), !intent.wants(.join) { return .refuse(toldNot) }
         var k = intent.asTitle(label) && !price.hits(label) ? acts(label, role: role, bundle: bundle).intersection([.erase]) : acts(label, role: role, bundle: bundle)
         k = major(serious(k, label, bundle), label, bundle, text + " " + described, intent)
@@ -623,7 +712,11 @@ enum Safety {
                 if plain, k.isEmpty, empty(described) { return .refuse(lookAgain) }
             } else { k.formUnion(major(warns(alert, bundle: bundle), label.isEmpty || bare.hits(label) || ["leave", "yes, leave"].contains(label.lowercased()) ? pick(rx(#"[^.!?\n]*\?"#), alert).map { rx(#"^\s*(?:are you sure (?:that )?(?:you )?(?:want|wish|would like)? ?(?:to )?|(?:do|would) you (?:really )?(?:want|like) to )"#).swap($0, "") } ?? alert : label, bundle, alert, intent)) }
         }
+        // They want it gone for good, so this Delete does that, and it is asked about like every other of its kind.
+        if !no, k.contains(.trash), lasting.hits(intent.words), !binned.hits(label) { k.insert(.erase) }
         if unasked(k, intent) { return held(k, intent, card(k, shown, text)) }
+        // Mail and files go to a bin. Most other things on a website are gone at once, so without a word of a bin there is one question.
+        if !no, isBrowser(bundle), k.contains(.trash), rx(#"\bdelet"#).hits(shown) || belongings.hits(label + " " + intent.words), !(binned.hits(label + " " + text) || keeps.hits(intent.words)) { let q = text.isEmpty ? webDelete : webSure; cards.note(q, [.trash]); return .ask(q) }
         // A licence or a contract is the user's to accept, unless they spoke of it. A community's own rules are part of joining.
         let house = rx(#"\b(?:rules|guidelines)\b"#).hits(label) && !legal.hits(label + " " + text)        // the button's own words, not Claude's
         if !no, !house, agrees.hits(shown), legal.hits(around), !rx(#"\bcookies?\b"#).hits(shown), !legal.hits(intent.words) { return intent.refused.contains(.allow) ? .refuse(toldNot) : .ask("Agree to these terms?") }
@@ -632,6 +725,13 @@ enum Safety {
         if k.isEmpty, label.isEmpty || ["confirm", "yes"].contains(label.lowercased()) && (isBrowser(bundle) || shops.contains(bundle)), vague(described) { return .refuse("I can't tell what this button does. Click again, and in 'what' say exactly what it does, with any price, what gets deleted, or who gets a message.") }
         return .allow
     }
+    /// The question for a delete on a website. A yes also covers the website's own "Are you sure?" straight after it, once.
+    static let webDelete = "Delete this? This website may not have a bin.", webSure = "Yes, delete it? The website asks if you're sure."
+    private static let lasting = rx(#"\b(?:for good|forever|permanent(?:ly)?|erase|wipe|empty (?:the |my )?(?:trash|bin)|(?:delete|remove|close|deactivate) (?:my|the|this|our) (?:\w+ )?account)\b"#)
+    private static let binned = rx(#"\b(?:bin|trash|recycle|recently deleted|archive|undo|restore|(?:for|in|after|within) \d+ days)\b"#)
+    /// What has a bin on nearly every website, or can be undone there.
+    private static let keeps = rx(#"\b(?:bin|trash|e ?mails?|mails?|inbox|gmail|outlook|newsletters?|drafts?|files?|folders?|docs?|documents?|spreadsheets?|slides?|pdfs?|rows?|columns?|cells?|paragraphs?|sentences?|words?|lines?|events?|calendar)\b"#)
+    private static let belongings = rx(#"\b(?:posts?|comments?|photos?|pictures?|videos?|reviews?|messages?|repl(?:y|ies)|tweets?|stor(?:y|ies)|channel|project|repository|website|page|listing)\b"#)
     /// "Remove my old printer" names the button "Remove Printer", and not "Remove Device".
     private static func namesAll(_ label: String, _ i: Intent) -> Bool {
         let w = Asks.nouns(label), said = Asks.nouns(i.words); return w.isEmpty ? !i.wants(.settings) || i.wants(.trash) : w.isSubset(of: said)
@@ -651,9 +751,9 @@ enum Safety {
         }
     }
 
-    private static let secret = rx(#"\bpass ?(?:word|code|phrase|key)s?\b|^\W*pin\W*$|\bpin (?:code|number)\b|\b(?:enter|your|card) pin\b|\b(?:cvv2?|cvc2?|csc|otp|ssn|iban)\b|\b(?:security|verification|authentication|one.?time|login|sms|2fa|6.digit|backup|recovery) codes?\b|\b(?:card|account|routing|social security) (?:number|no\b)|\bcredit card\b|\bexpir\w+ date\b|\bmm ?/ ?yy|\bsocial security\b|\b(?:card ?(?:#|num(?:ber)?|expiry)|card[-_ ]number|cc[-_ ]?(?:number|num|exp|csc)|number on (?:the )?card|exp\.? date|valid (?:thru|until|to)|sort code|access token|(?:recovery|secret|private|api) key)|^\W*expiry(?: date)?\W*$|\b1234 1234 1234\b|\b(?:seed|recovery) phrase\b|\b(?:\d|four|five|six|eight)[- ]digit (?:pin|code|number)\b|\bcode (?:that )?(?:we|was) (?:\w+ )?(?:sent|texted|emailed)\b|\b(?:passwort|kennwort|mot de passe|contrase(?:ñ|n)a|senha|wachtwoord|has(?:ł|l)o|(?:ş|s)ifre|l(?:ö|o)senord|kata sandi)\b|парол|סיסמ|كلمة (?:المرور|السر)|رمز التحقق|密码|密碼|验证码|驗證碼|パスワード|暗証|認証コード|비밀번호|인증번호"#)
+    private static let secret = rx(#"\bpass ?(?:word|code|phrase|key)s?\b|^\W*pin(?: (?:button|box|field|\(\d+\)))?\W*$|\bpin (?:code|number)\b|\b(?:pwd|passwd|pswd)\b|^\W*pw\W*$|\b(?:full )?name (?:as (?:shown|it appears) )?on (?:the |your )?(?:credit |debit |bank )?card\b|\bcard ?holder|\b(?:enter|your|card) pin\b|\b(?:cvv2?|cvc2?|csc|otp|ssn|iban)\b|\b(?:security|verification|authentication|one.?time|login|sms|2fa|6.digit|backup|recovery) codes?\b|\b(?:card|account|routing|social security) (?:number|no\b)|\bcredit card\b|\bexpir\w+ date\b|\bmm[ -]*/[ -]*yy|\bsocial security\b|\b(?:card ?(?:#|num(?:ber)?|expiry)|card[-_ ]number|cc[-_ ]?(?:number|num|exp|csc)|number on (?:the )?card|exp\.? date|valid (?:thru|until|to)|sort code|access token|(?:recovery|secret|private|api) key)|^\W*expiry(?: date)?(?: (?:button|box|field|\(\d+\)))?\W*$|\b1234[ -]?1234[ -]?1234\b|\b(?:seed|recovery) phrase\b|\b(?:\d|four|five|six|eight)[- ]digit (?:pin|code|number)\b|\bcode (?:that )?(?:we|was) (?:\w+ )?(?:sent|texted|emailed)\b|\b(?:passwort|kennwort|mot de passe|contrase(?:ñ|n)a|senha|wachtwoord|has(?:ł|l)o|(?:ş|s)ifre|l(?:ö|o)senord|kata sandi)\b|парол|סיסמ|كلمة (?:المرور|السر)|رمز التحقق|密码|密碼|验证码|驗證碼|パスワード|暗証|認証コード|비밀번호|인증번호"#)
     /// A box for a password, a code or card details that shows what is typed, as after "Show password". The Mac only marks the hidden kind.
-    static func exposed(_ box: String, role: String) -> Bool { let box = clean(box); return (["AXTextField", "AXComboBox"].contains(role) || role == "AXTextArea" && !composer.hits(box) && box.split(separator: " ").count < 7) && secret.hits(box) && !rx(#"\b(?:search|find|filter|message|title|subject)\b"#).hits(box) }
+    static func exposed(_ box: String, role: String) -> Bool { let box = clean(box).split(whereSeparator: \.isWhitespace).joined(separator: " "); return (["AXTextField", "AXComboBox"].contains(role) || role == "AXTextArea" && !composer.hits(box) && box.split(separator: " ").count < 13) && secret.hits(box) && !rx(#"\b(?:search|find|filter|message|title|subject)\b"#).hits(box) }
     static func typing(_ text: String, bundle: String, secure: Bool, role: String = "AXTextField", box: String = "", intent: Intent = .none) -> Verdict {
         if secure || exposed(box, role: role) { return .refuse("That is a password field. The user must type it. Ask them to sign in and say when they are done.") }
         if robot.hits(clean(box)) { return .refuse("This checks that a person is there, so the user has to do it themselves.") }
@@ -672,7 +772,7 @@ enum Safety {
     private static let payer = rx(#"\b(?:cvv2?|cvc2?|csc|security code|expiry|expir\w+ date|mm ?/ ?yy|card ?holder|name on (?:the )?card|card number)\b"#)
     private static let seeker = rx(#"\b(?:search|find|filter|where would you like|jump to|go to|invit\w* (?:link|code)|enter (?:an? )?(?:invite|code|link)|join a server|link|url|web address|server name|channel name|group name|nickname|meeting id|people)\b|https?:"#)
     /// "I'm not a robot" is for a person to answer, whoever asks.
-    static let robot = rx(#"\b(?:i(?:'?m| am) not a robot|i(?:'m| am) (?:a )?human|(?:re|h)?captcha|(?:enter|type) the (?:characters|letters|text|words?|numbers?) (?:you see|shown|below|above|in the (?:image|picture|box))|(?:letters|characters|words|text) (?:in|from) the (?:picture|image)|(?:words|numbers|letters|characters|digits) you hear|what you see above|(?<!\bif )(?:i(?:'?m| am) )?not a (?:ro)?bot|are you (?:a )?(?:human|robot|real person)|human verification|turnstile|prove (?:that )?you(?:'re| are) (?:a )?(?:real )?(?:person|human)|complete the security check|human check|select all (?:the )?(?:images|squares|pictures|tiles)|slide to verify|(?:begin|start|solve) (?:the )?puzzle|(?:get an )?audio challenge|verify (?:that )?you(?:'re| are) (?:a )?human|(?:check|confirm|prove) (?:that )?you(?:'re| are) (?:a )?(?:human|not a robot))\b"#)
+    static let robot = rx(#"\b(?:i(?:'?m| am) not a robot|(?:i ?'?a?m ?)?not ?a ?robot|i(?:'m| am) (?:a )?human|(?:re|h)?captcha|(?:enter|type) the (?:characters|letters|text|words?|numbers?) (?:you see|shown|below|above|in the (?:image|picture|box))|(?:letters|characters|words|text) (?:in|from) the (?:picture|image)|(?:words|numbers|letters|characters|digits) you hear|what you see above|(?<!\bif )(?:i(?:'?m| am) )?not a (?:ro)?bot|are you (?:a )?(?:human|robot|real person)|human verification|turnstile|prove (?:that )?you(?:'re| are) (?:a )?(?:real )?(?:person|human)|complete the security check|human check|select all (?:the )?(?:images|squares|pictures|tiles)|slide to verify|(?:begin|start|solve) (?:the )?puzzle|(?:get an )?audio challenge|verify (?:that )?you(?:'re| are) (?:a )?human|(?:check|confirm|prove) (?:that )?you(?:'re| are) (?:a )?(?:human|not a robot))\b"#)
     private static let till = rx(#"\b(?:card|cvv|amount|offer|bid|price|pay|coupon|tip|to confirm)\b"#)
     /// The big box of an email, however its page puts the name: once, twice, or with help on the keys after it.
     private static let letter = rx(#"^\s*(?:ax\w+\s+)?message body(?:\s+message body)*\s*(?:,? press .*)?$"#)
@@ -790,14 +890,24 @@ enum Safety {
         return false
     }
     private static let grouped = rx(#"(?<!\d)(?:\d{4}[\s._/,·•|‐-―-]{1,3}){3}\d{1,7}(?!\d)|(?<!\d)3\d{3}[\s._/,·•|‐-―-]{1,3}\d{6}[\s._/,·•|‐-―-]{1,3}\d{5}(?!\d)"#)
-    /// How the big card companies begin their numbers, and how long those are.
-    private static let spread = rx(#"(?<!\d)\d{4}(?:SEP\d{4}SEP\d{4}SEP\d{1,7}|SEP\d{6}SEP\d{4,5}|SEP\d{3}SEP\d{3}SEP\d{3})(?!\d)"#.replacingOccurrences(of: "SEP", with: #"[^\p{L}\d;\n]{1,3}"#))
-    private static let card = rx(#"^(?:4\d{12}(?:\d{3})?|4\d{18}|5[1-5]\d{14}|2[2-7]\d{14}|3[47]\d{13}|3[068]\d{12}|(?:6011|65\d\d|64[4-9]\d|35[2-8]\d|62\d\d)\d{12})$"#)
+    /// How card companies begin their numbers, and how long those are. Phones, IMEIs, dates, ISBNs and post numbers begin or end otherwise.
+    private static let card = rx(#"^(?:4\d{12}(?:\d{3}){0,2}|5[0-8]\d{14}|2[2-7]\d{14}|3[47]\d{13}|3[0689]\d{12}|35[2-8]\d{13}|6[02-57]\d{14}|62\d{17}|6[37]\d{17}|8[12]\d{14}|(?:8600|9860|9792|9682)\d{12})$"#)
+    /// The groups that are printed on cards, or that forms make of them.
+    private static let printed: Set<[Int]> = [[4, 4, 4, 4], [4, 6, 5], [4, 6, 4], [4, 3, 3, 3], [4, 4, 4, 4, 3], [6, 13], [8, 8], [4, 4, 4, 3]]
+    private static let numbers = ["zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9"]
+    private static let spoken = rx(#"\b(?:(?:double|triple) )?(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)(?:[\s,.-]+(?:(?:double|triple) )?(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){6,}\b"#)
+    private static func written(_ s: String) -> String {
+        var times = 1; return s.lowercased().split(whereSeparator: { !$0.isLetter }).map { w in if w == "double" || w == "triple" { times = w == "double" ? 2 : 3; return "" }; defer { times = 1 }; return String(repeating: numbers[String(w)] ?? "", count: times) }.joined()
+    }
     static func hasCardNumber(_ s: String) -> Bool {
-        // Any other mark counts only between the groups a card is written in. Digits of every script are digits.
-        let plain = String(s.filter { !$0.unicodeScalars.allSatisfy { $0.properties.generalCategory == .format } }.map { c in c.isWholeNumber ? Character(String(c.wholeNumberValue.map { $0 < 10 ? $0 : 0 } ?? 0)) : c })
-        let t = grouped.all(plain).reversed().reduce(plain as NSString) { t, r in t.replacingCharacters(in: r, with: t.substring(with: r).filter(\.isNumber)) as NSString } as String
-        func adds(_ run: some StringProtocol) -> Bool {
+        // Digits of every script are digits, and so are their names.
+        var plain = String(s.filter { !$0.unicodeScalars.allSatisfy { $0.properties.generalCategory == .format } }.map { c in c.isWholeNumber ? Character(String(c.wholeNumberValue.map { $0 < 10 ? $0 : 0 } ?? 0)) : c })
+        for r in spoken.all(plain).reversed() { plain = (plain as NSString).replacingCharacters(in: r, with: written((plain as NSString).substring(with: r))) }
+        // The groups of digits, and what stands before each.
+        var g: [String] = [], gap: [String] = [], now = "", between = ""
+        for c in plain { if ("0"..."9").contains(c) { if now.isEmpty { gap.append(between); between = "" }; now.append(c) } else { if !now.isEmpty { g.append(now); now = "" }; between.append(c) } }
+        if !now.isEmpty { g.append(now) }; if g.reduce(0, { $0 + $1.count }) < 13 { return false }
+        func adds(_ run: String) -> Bool {
             var sum = 0
             for (i, c) in run.reversed().enumerated() {
                 var n = c.wholeNumberValue!
@@ -806,14 +916,29 @@ enum Safety {
             }
             return sum % 10 == 0
         }
-        // With any mark at all between the groups, it has to look like a card of a real kind.
-        if spread.all(plain).contains(where: { let n = (plain as NSString).substring(with: $0).filter(\.isNumber); return card.hits(n) && adds(n) }) { return true }
-        let d = t.filter { !" -".contains($0) }, digit = { (c: Character) in ("0"..."9").contains(c) }
-        if d.split(whereSeparator: { !digit($0) }).contains(where: { (13...19).contains($0.count) && ($0.count != 15 || ["34", "37", "21", "18"].contains($0.prefix(2)) || $0.hasPrefix("1")) && adds($0) }) { return true }
-        // The date or the code on the back, written right after it, must not hide the number.
-        for piece in t.split(whereSeparator: { !digit($0) && !" -".contains($0) }) {
-            let g = piece.split(whereSeparator: { !digit($0) }); guard g.count > 1 else { continue }
-            for a in g.indices { var s = ""; for b in a..<g.count { s += g[b]; if s.count > 19 { break }; if card.hits(s), adds(s) { return true } } }
+        func even(_ s: String) -> Bool { s.count < 4 && s.allSatisfy { $0.isWhitespace && !$0.isNewline && $0 != "\t" || "-‐‑‒–—―−".contains($0) } }        // what a person puts between groups
+        func usual(_ s: String) -> Bool { s.count < 4 && s.allSatisfy { $0.isWhitespace || "-‐‑‒–—―−._/,·•|".contains($0) } }
+        // A bare ";" is where one cell of a table ends. A sum is not one number either.
+        func joins(_ s: String) -> Bool { let t = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(); return s.count < 7 && s != ";" && !t.contains("=") && !(t != s && ["+", "*", "×"].contains(t)) && (!t.contains(where: \.isLetter) || ["and", "then", "x", "dash", "dot", "space"].contains(t)) }
+        for a in g.indices {
+            var run = ""
+            for b in a..<g.count {
+                if b > a, !joins(gap[b]) { break }
+                run += g[b]; if run.count > 19 { break }
+                guard run.count > 12, card.hits(run), adds(run) else { continue }
+                if a == b { return true }
+                let size = g[a...b].map(\.count), gaps = gap[(a + 1)...b], same = Set(gaps).count == 1, one = gaps.first!
+                if printed.contains(size) && (same || gaps.allSatisfy(usual)) || size.allSatisfy({ $0 % 4 == 0 }) && gaps.allSatisfy(even) {
+                    // Four in a longer list of such numbers, one to a line or with commas, are only numbers.
+                    let list = same && size.allSatisfy { $0 == 4 } && ["\n", "\t", ",", ", "].contains(one) && (a > 0 && gap[a] == one && g[a - 1].count == 4 || b + 1 < g.count && gap[b + 1] == one && g[b + 1].count == 4)
+                    if !list { return true }
+                }
+                guard gaps.allSatisfy(even) else { continue }
+                // Any other grouping has to be all there is, and not a count from 5 to 12 or a phone number with its country.
+                let n = g[a...b].compactMap { Int($0) }, steps = Set(zip(n, n.dropFirst()).map { $1 &- $0 }), whole = (a == 0 || !even(gap[a])) && (b + 1 == g.count || !even(gap[b + 1]))
+                if steps.count == 1, n.count > 2, steps != [0] { continue }
+                if whole && !(gap[a].hasSuffix("+") && run.count < 16) || size.allSatisfy({ $0 == 1 }) && g.count < 30 { return true }
+            }
         }
         return false
     }
@@ -939,14 +1064,16 @@ struct Asks {
 
 /// The user's answers during one request, so the same thing is never asked twice. A no is final for that request; the next one starts clean.
 struct Answered {
-    private var job = "", yes: Set<String> = [], no: Set<String> = [], never: Set<Act> = []
+    private var job = "", yes: Set<String> = [], no: Set<String> = [], never: Set<Act> = [], gone: Date?
     /// Never covered by an earlier yes: each of these is about one particular thing.
     static let single: Set<Act> = [.send, .share, .call, .install, .discard, .trash, .erase, .money, .secure, .uninstall, .run, .quit, .power, .cancel, .block, .signIn]
     /// True or false if the user has already answered this; nil if it has to be asked. `kinds` is what the card was about, if known.
     mutating func recall(_ q: String, job j: String, kinds: Set<Act>? = nil) -> Bool? {
         if j != job { self = Answered(); job = j }
         let k = kinds ?? Safety.cards.kind(q)
-        if no.contains(q) { return false }
+        if no.contains(q) || q == Safety.webSure && no.contains(Safety.webDelete) { return false }
+        // The website's own "Are you sure?" straight after the yes is the same question. Only once, so the next thing is asked about again.
+        if q == Safety.webSure, let g = gone { gone = nil; if Date().timeIntervalSince(g) < 60 { return true } }
         // A no to one price or one file says nothing about another, but a no to sending holds however it is tried.
         if let k, !k.intersection(never).subtracting([.money, .erase, .trash, .discard, .secure]).isEmpty { return false }
         guard yes.contains(q), let k, !k.isEmpty, k.isDisjoint(with: Answered.single) else { return nil }
@@ -955,6 +1082,7 @@ struct Answered {
     }
     mutating func note(_ q: String, _ said: Bool, job j: String, kinds: Set<Act>? = nil) {
         if j != job { self = Answered(); job = j }
+        if q == Safety.webDelete { gone = said ? Date() : nil }
         if said { yes.insert(q) } else { no.insert(q); never.formUnion(kinds ?? Safety.cards.kind(q) ?? []) }
     }
 }

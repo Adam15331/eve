@@ -314,6 +314,8 @@ struct Hands {
         func button(_ k: String) -> Item? { (AX.el(b, k) ?? AX.el(w, k)).flatMap(item) }
         return (a.text, a.main, button(kAXDefaultButtonAttribute), button(kAXCancelButtonAttribute))
     }
+    /// A warning the page itself has up, wherever the keyboard is. A click asks this as well: `alert` leaves it out while the keyboard is in a text box outside it.
+    var warning: () -> String? = { Back.here == nil ? nil : AX.warning() }
     /// The menu command a shortcut stands for. Menus work in an app behind others, where the shortcut itself may be lost.
     var menu: (String, Set<String>) -> Item? = { k, mods in
         guard k.count == 1, mods.contains("cmd"), let bar = AX.el(root, kAXMenuBarAttribute) else { return nil }
@@ -445,7 +447,7 @@ extension Tools {
         guard let to = b.way(on, count: count, right: right, byEye: i == nil) else { throw b.over() }
         if !to.item.enabled { throw Fail("\"\(Safety.short(on.label))\" is greyed out.", look: true) }
         func judge() throws -> (Verdict, String) {
-            let n = try [on, to.item].map { try b.hands.name($0, screen) }, words = b.hands.alert()?.text, asked = intent
+            let n = try [on, to.item].map { try b.hands.name($0, screen) }, words = b.hands.alert()?.text ?? b.hands.warning(), asked = intent
             if to.act == "AXFocused" { guard let x = b.hands.box(to.item), !Back.hides(x) else { return (Safety.typing("", bundle: n[0].bundle, secure: true), "") } }
             return (Tools.strictest(n.map { Safety.click(bundle: $0.bundle, label: $0.label, described: what, role: $0.role, count: count, right: right, alert: words, intent: asked) }), n.map { "\($0.label)|\($0.bundle)|\($0.role)" }.joined() + (words ?? "-"))
         }

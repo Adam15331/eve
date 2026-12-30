@@ -13,7 +13,7 @@ struct AX {
     static let setUp: Void = { _ = AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), patience) }()
     /// Every question goes through here. One about eve's own windows is answered inside eve, by whichever thread asked, and windows may only be touched
     /// on the main one: asked from the background it can lock eve up for good. A question to the whole Mac can land on eve too, so it is asked there as well.
-    static func hop<T>(_ e: AXUIElement, _ f: () -> T) -> T {
+    @discardableResult static func hop<T>(_ e: AXUIElement, _ f: () -> T) -> T {
         #if TESTING
         if oldWay, !Screen.practice { return f() }        // how it was until 30 December 2026, kept to show that the test catches it
         #endif
@@ -22,7 +22,7 @@ struct AX {
     #if TESTING
     static let oldWay = ProcessInfo.processInfo.environment["JARVIS_OLDWAY"] != nil
     #endif
-    static func hop<T>(_ f: () -> T) -> T { Thread.isMainThread ? f() : DispatchQueue.main.sync(execute: f) }
+    @discardableResult static func hop<T>(_ f: () -> T) -> T { Thread.isMainThread ? f() : DispatchQueue.main.sync(execute: f) }
     static func get(_ e: AXUIElement, _ a: String) -> AnyObject? {
         var v: CFTypeRef?
         return AX.hop(e, { AXUIElementCopyAttributeValue(e, a as CFString, &v) }) == .success ? v : nil
