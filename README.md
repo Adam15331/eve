@@ -71,6 +71,8 @@ To do both at the start instead, right-click the bar and choose **Set up eve**.
 
 **Turn eve on and off by holding Shift** for about a second, by itself. Off means it stops what it's doing and stops listening. Typing capitals or Shift-clicking doesn't set it off, and it's ignored in games. eve only looks at whether that key is down, not at what you type.
 
+After your Mac restarts, open eve once from your Applications folder. To have it ready by itself instead, right-click the bar and tick **Open when my Mac starts**. It then waits out of sight, with the microphone off, until you hold Shift.
+
 To change it, right-click the bar. **Turn on and off with** has holding Control, holding Option or no keys, and **Choose your own keys** lets you press the ones you want, such as Control + Option + K.
 
 **Say "stop" to stop a job.** Say it again and eve turns off.
@@ -79,7 +81,7 @@ To change it, right-click the bar. **Turn on and off with** has holding Control,
 
 You can stop eve at any time by pressing Esc twice, quickly, in any app. That also ends a question it is asking, or showing it a job.
 
-When eve asks Yes or No, you can click, or press Control + Command + Y to answer with the keyboard. Tab chooses and Space presses. Voice Control can't press Yes, because a Yes has to come from a real mouse or keyboard.
+When eve asks Yes or No, you can click, or press Control + Command + Y to answer with the keyboard. Tab chooses and Space presses. VoiceOver, Switch Control and Voice Control can press Yes too, while they are switched on. Other programs can't.
 
 **eve updates itself.** It checks this page every minute. A new version is built quietly in the background, which takes a minute or two, and eve changes over as soon as it isn't in use. If its bar is open, it waits for a short pause. It never does this in the middle of a job, and it waits while you play a game or use Low Power Mode. The permissions stay on. If a new version doesn't build or won't open, the old one stays. To check now, right-click the bar and choose **Check for updates**. To turn this off, untick **Update by itself** there.
 
@@ -95,6 +97,7 @@ The first build makes a signing key that stays on your Mac, in `Library/Applicat
 - **eve is switched on in System Settings but still asks.** This can happen once after updating an older eve. Switch it off and on again there, then reopen eve.
 - **It says Claude is too old.** Press **Update**, or run `claude update` in Terminal. You don't need to change to ChatGPT.
 - **It asks you to sign in.** Press the sign-in button and finish on the page that opens.
+- **Holding Shift does nothing.** eve has to be open: open it from your Applications folder. It opens itself again after a crash, but not after you choose **Quit eve**. In a game, Shift is left to the game.
 - **It can't hear you.** Check that eve is on in System Settings, Privacy & Security, Microphone. You can also type.
 - **It mishears a short word.** eve uses Apple's own speech recognition, and a very short word said alone, like "pause" or "mute", can come out wrong. Say a bit more, like "pause the music". To stop eve without talking, hold Shift for about a second or press Esc twice.
 - **"Open my downloads" works, but bigger jobs don't.** Downloads needs no AI, so check your AI's sign-in and your internet.
@@ -142,7 +145,7 @@ That is the first move. Finishing a whole job takes longer, depending on how man
 
 ## Safety
 
-eve is built not to type passwords or card numbers, or answer "I'm not a robot". It asks before spending money or deleting something for good. But if you ask it to delete one thing on a website, it may do that without asking again.
+eve is built not to type passwords or card numbers, or answer "I'm not a robot". It asks before spending money or deleting something for good, even if you asked for that. On a website it also asks before any delete, unless the page or your words show that it goes to a bin, such as mail or files. Your Yes covers the site's own "Are you sure?" box too, unless that box says it can't be undone.
 
 In a terminal, it asks before commands that can delete, publish or change something. A few milder ones, like "git push", run without asking if you asked for them yourself.
 
