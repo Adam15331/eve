@@ -117,6 +117,7 @@ final class Tools {
             t("screenshot", "Take a picture of the screen. Use for pictures, or when a list shows too little. With x and y: a close-up of that spot, for reading small print only.", ["x": "number", "y": "number"]),
             t("point_out", "Draw an arrow to a spot on the user's screen with a short note, without clicking. Only for \"where is it?\" and \"how do I?\". To find, show or go to something, open it instead.", ["label": "string", "id": "integer", "x": "number", "y": "number", "note": "string"], ["note"]),
             t("drag", "Drag from one point to another. Returns the new screen.", ["x1": "number", "y1": "number", "x2": "number", "y2": "number", "what": "string"], ["x1", "y1", "x2", "y2", "what"]),
+            t("chess_move", chessTool, ["rows": "string", "me": "string", "below": "string", "left": "number", "top": "number", "right": "number", "bottom": "number", "against": "string", "fresh": "boolean"], ["rows", "me", "below", "left", "top", "right", "bottom", "against"]),
         ]
     }
     /// What a step may do, and the single tool that does it.
@@ -740,6 +741,7 @@ final class Tools {
             mark(to.point, Safety.short(try str(a, "note"), 50)); return Done("Shown.")
         case "menu": return try await menu(a)
         case let n where Native.kinds.contains(n): return try await native(n, a)
+        case "chess_move": return try await chess(a)
         case "drag":
             spoil("dragged"); try await ready(); let what = try str(a, "what"), before = screen.before()
             let p = screen.toScreen(try num(a, "x1"), try num(a, "y1")), q = screen.toScreen(try num(a, "x2"), try num(a, "y2"))
