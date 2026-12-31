@@ -14,6 +14,7 @@ enum AskTests {
             let m = d.m
             if let t = try? String(contentsOf: ask, encoding: .utf8) {
                 try? FileManager.default.removeItem(at: ask); let x = t.trimmingCharacters(in: .whitespacesAndNewlines); began = Date(); put("> " + x)
+                if x.hasPrefix("#hear ") { m.voice.heard(String(x.dropFirst(6)), ""); return }; if x.hasPrefix("#offline ") { Net.offline = x.hasSuffix("on"); return }; if x.hasPrefix("#stage ") { Stage.on = x.hasSuffix("on"); return }
                 switch x { case "#yes": m.decide(true); case "#no": m.decide(false); case "#hide": d.hide(); case "#show": d.show(); case "#new": m.fresh(); case "#button": m.noteButton?.go(); case "#quit": NSApp.terminate(nil); case "#elsewhere": Screen.lastUserInput = Date(); Model.front("com.apple.calculator"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { Screen.lastUserInput = Date() }; default: m.submit(x) }
             }
             let now = "\(m.busy ? "busy" : "idle") | step: \(m.step) | question: \(m.question ?? "-") | card: \(m.card?.text ?? "-") | hint: \(m.hint ?? "-") | note: \(m.note ?? "-")"

@@ -209,7 +209,7 @@ final class Voice {
         // Now and then a microphone stays on but goes silent for good.
         if engine != nil || bridge != nil, Date().timeIntervalSince(lastSound) > 4 { again(); return }
         // On some Macs that way may give nothing at all. Then the ordinary microphone comes back.
-        if let c = cleanSince, Date().timeIntervalSince(c) > 8, peak < 1e-7 { Echo.broken = true; Log.add("can't take out the mac's sound"); again(); return }
+        if let c = cleanSince, Date().timeIntervalSince(c) > 8, peak < 1e-7 { Echo.silent(); Log.add("the mac's way gives silence"); again(); return }
         // Something began to play while eve was listening. Asked twice, as a short sound is over by then.
         if cleanSince == nil, give != nil, Date().timeIntervalSince(asked) > 1 { asked = Date(); let p = Echo.playing(); if p, played { clean(s) }; played = p }
         let still = Date().timeIntervalSince(t.changed), hush = Date().timeIntervalSince(loud), spoke = !t.words.isEmpty || t.voiced > 0.12
@@ -440,8 +440,13 @@ final class Voice {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             guard self.on, self.engine === e, self.bridge != nil, !e.isRunning else { return }
             if (try? e.start()) != nil { return }
-            if left > 0 { self.revive(e, left - 1) } else { Echo.broken = true; self.engine = nil; Log.add("can't take out the mac's sound") }
+            if left > 0 { self.revive(e, left - 1) } else { e.inputNode.removeTap(onBus: 0); self.engine = nil; self.missed(self.session) }
         }
+    }
+    /// It couldn't be started just now. The second recorder goes on listening, and a little later it is tried again.
+    private func missed(_ s: Int) {
+        Echo.broken = true; Log.add("can't take out the mac's sound yet")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { guard self.session == s, self.bridge != nil, self.engine == nil, self.cleanSince == nil, !Echo.broken else { return }; self.crossed(s) }
     }
     private func crossed(_ s: Int) {
         guard session == s, let give, let way else { return }
@@ -451,7 +456,7 @@ final class Voice {
             DispatchQueue.main.async {
                 guard self.session == s else { e?.stop(); e?.inputNode.removeTap(onBus: 0); return }
                 // The second recorder is a microphone too, so it simply goes on.
-                if e == nil { Echo.broken = true; Log.add("can't take out the mac's sound") }; self.engine = e; if let e, !e.isRunning { self.revive(e, 3) }
+                if e == nil { self.missed(s) }; self.engine = e; if let e, !e.isRunning { self.revive(e, 3) }
             }
         }
     }

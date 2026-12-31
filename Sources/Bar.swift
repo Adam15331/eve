@@ -40,6 +40,7 @@ struct Bar: View {
         Button("New conversation") { m.fresh() }
         Button("Show eve a job…") { m.teach.begin(nil) }
         Divider()
+        Toggle("Stage mode: ignore talk around me", isOn: Binding(get: { Stage.on }, set: { Stage.on = $0; m.tell($0 ? "Stage mode is on. I'll only do commands I know, or what starts with \u{201C}Eve\u{201D}." : "Stage mode is off.") }))
         Toggle("Open when my Mac starts", isOn: Binding(get: { AtStart.on }, set: { on in if !AtStart.turn(on) { m.tell("I couldn't change that. Look in System Settings, under Login Items.") } }))
         Toggle("Find pages in my browser history", isOn: Binding(get: { Been.on }, set: { Been.shared.turn($0) }))
         Divider()

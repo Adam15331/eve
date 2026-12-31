@@ -158,7 +158,7 @@ final class Model: ObservableObject {
             self.hearing = true; MenuBook.shared.refresh(); self.warmBrain()
             // Work pauses while the user adds something, but a TV talking on and on can't hold it up.
             // Words of the song that is on are nobody's request, and pressing Play can't cut anyone off.
-            if self.talkOff == nil, !self.onlyMusic, !Songs.lyrics(p, answering: self.askedBack, clear: self.voice.clear) { self.tools.userTalking = true; self.talkOff = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.tools.userTalking = false } }
+            if self.talkOff == nil, !self.onlyMusic, self.meant(p), !Songs.lyrics(p, answering: self.askedBack, clear: self.voice.clear) { self.tools.userTalking = true; self.talkOff = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.tools.userTalking = false } }
             // "Stop" works the moment it is said.
             if self.busy || self.tune != nil, Model.stops(p) { self.stop() }
         }
@@ -181,6 +181,7 @@ final class Model: ObservableObject {
                 return
             }
             if Songs.lyrics(s, answering: self.askedBack, clear: self.voice.clear) { Log.add("ignored a song"); return }
+            if !self.meant(s, other) { Log.add("not for eve"); return }
             var all = s
             if let u = self.tune, s.split(separator: " ").count > 1, Songs.fit(s, u.words) == 1 { Log.add("same request again"); return }
             if self.busy {
@@ -200,6 +201,7 @@ final class Model: ObservableObject {
             if ProcessInfo.processInfo.environment["JARVIS_NOSOON"] != nil { return }
             log("head start: " + w)
             #endif
+            if !self.meant(w, other) { return }
             if self.teach.takes(w) || self.teach.takes(other) || Songs.lyrics(w, answering: self.askedBack, clear: self.voice.clear) { return }
             guard Back.words(w) == nil, self.tools.back.map({ !$0.needed && !Model.followsOn(w, answering: self.askedBack) }) ?? true else { return }
             guard !self.busy, !self.brain.busy, self.question == nil, !self.needSignIn, !self.locked, !Net.offline, self.watch?.isValid != true,
@@ -215,6 +217,8 @@ final class Model: ObservableObject {
         voice.problem = { self.setup.stepAside(); self.tell($0, button: $0.contains("microphone switched on") ? .init(name: "Open Settings") { Permissions.openPane("Microphone") } : nil) }
         Songs.follow(); Net.start(); checkSignIn()
     }
+    /// Stage mode: an order eve knows, its name, or the answer to its own question.
+    private func meant(_ s: String, _ other: String = "") -> Bool { !Stage.on || askedBack || question != nil || Stage.meant(s, other, sure: Model.quick(s) != nil || Model.quick(other) != nil) }
     private func quiet() { talkOff?.invalidate(); talkOff = nil; hearing = false; tools.userTalking = false }
 
     /// Every request ends here if Claude finished. Nothing is ever met with plain silence.

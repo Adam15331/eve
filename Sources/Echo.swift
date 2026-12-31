@@ -4,9 +4,11 @@ import CoreAudio
 /// Takes the Mac's own sound, like a song from its speakers, out of what the microphone hears, the way calls do. Then the user can be heard over it.
 /// macOS needs most of a second to get that going, and the ordinary microphone stops meanwhile. A second recorder fills that gap, so no words are lost.
 enum Echo {
-    /// It didn't work on this Mac. The ordinary microphone it is, until eve is opened again.
-    static var broken = false
-    #if TESTING
+    /// It didn't work. Often only for a moment, such as while a video player is just starting its own sound, so it is tried again. After four times, or when it only gives silence, the ordinary microphone it is for a while.
+    static var broken: Bool { get { Date() < until } set { if newValue { fails += 1; until = Date().addingTimeInterval(fails < 4 ? 1.5 : 300); if fails >= 4 { fails = 0 } } else { fails = 0; until = .distantPast } } }
+    private static var until = Date.distantPast, fails = 0
+    static func silent() { until = .distantFuture }
+    #if TESTING || ASKS
     static var fake: Bool? = ProcessInfo.processInfo.environment["JARVIS_ECHO"].map { $0 == "1" }
     #endif
     /// Something is coming out of speakers, so the microphone hears it too. With Bluetooth or headphones it doesn't.
@@ -14,6 +16,9 @@ enum Echo {
         #if TESTING
         return fake ?? false
         #else
+        #if ASKS
+        if let fake { return fake }
+        #endif
         return Songs.speakers() && (Songs.state.on || busy())
         #endif
     }

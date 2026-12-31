@@ -155,7 +155,7 @@ enum Update {
         if let m, m.hearing || !m.text.isEmpty { heard = Date() }
         if ready != nil { change(); return }
         let p = ProcessInfo.processInfo
-        if Update.on, !working, Self.due(next: next, now: Date(), busy: busy, saving: p.isLowPowerModeEnabled || p.thermalState.rawValue > 1, game: game) { look(byHand: false) }
+        if Update.on, !Stage.on, !working, Self.due(next: next, now: Date(), busy: busy, saving: p.isLowPowerModeEnabled || p.thermalState.rawValue > 1, game: game) { look(byHand: false) }
     }
     func look(byHand: Bool) {
         if byHand { self.byHand = true; if ready != nil { change(); return } }
@@ -178,7 +178,7 @@ enum Update {
         }
     }
     private func change() {
-        guard let (new, n) = ready, Self.may(byHand: byHand, on: Update.on, open: open(), busy: busy, game: game, still: still, quiet: Date().timeIntervalSince(heard)) else { return }
+        guard let (new, n) = ready, Self.may(byHand: byHand, on: Update.on && !Stage.on, open: open(), busy: busy, game: game, still: still, quiet: Date().timeIntervalSince(heard)) else { return }
         // It comes back the way it was: with its bar open, or out of sight.
         let hand = byHand; ready = nil; byHand = false
         if Update.handOver(new, Bundle.main.bundleURL, number: n, quiet: !hand && !open()) { Log.add("update installed"); NSApp.terminate(nil) } else { Log.add("update failed"); UserDefaults.standard.set(n, forKey: "updateBad") }
