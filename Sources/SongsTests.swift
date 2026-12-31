@@ -1,5 +1,6 @@
 #if TESTING
 import AppKit
+import AVFoundation
 
 enum SongsTests {
     static func run(_ t: (String, Bool) -> Void) {
@@ -83,6 +84,10 @@ enum SongsTests {
         Songs.loud = true; Songs.heard("Playing", "Music")
         for s in ["I'm in love with the shape of you", "Never gonna give you up", "Hello from the other side", "And I will always love you"] { t("songs lyrics: \(s)", Songs.lyrics(s, answering: false)) }
         for s in ["pause", "next song", "hey eve, what's the weather", "can you open Word", "open my downloads", "turn it down", "stop", "play something else please"] { t("songs still heard: \(s)", !Songs.lyrics(s, answering: false)) }
+        do { var n = Near(usual: 0); n.least = Voice.faint; let f = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!, b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 2048)!; b.frameLength = 2048
+            t("echo: a soft voice nobody knows yet", n.take(b, 0.012).talking); var q = Near(usual: 0); q.least = Voice.faint; t("echo: what is left of a song", !q.take(b, 0.002).talking) }
+        t("songs over the music", !Songs.lyrics("write an email to sam about the trip", answering: false, clear: true))
+        do { let n = Date(); for (since, top, usual, yes) in [(nil, 0.1, 0.1, false), (0.5, 0.1, 0.1, false), (3, 0.1, 0.1, true), (3, 0.05, 0.1, true), (3, 0.02, 0.1, false), (3, 0.03, 0, true)] as [(Double?, Float, Float, Bool)] { t("echo: theirs \(since ?? -1) \(top) \(usual)", Echo.theirs(since: since.map { n.addingTimeInterval(-$0) }, top: top, usual: usual, now: n) == yes) } }
         t("songs answering", !Songs.lyrics("the blue one from yesterday", answering: true)); Songs.loud = false; t("songs headphones", !Songs.lyrics("never gonna give you up", answering: false))
         Songs.loud = true; Songs.heard("Paused", "Music"); t("songs paused", !Songs.lyrics("never gonna give you up", answering: false) && Songs.state.paused)
         ZergAirouteTests.run(t); ZergSoundcloudTests.run(t); ZergHearingTests.run(t); ZergWordingTests.run(t); ZergApplemusicTests.run(t)

@@ -39,17 +39,17 @@ final class Voice {
     private var usual: Float = 0
     /// Remembered from one time to the next, for each microphone. Only this one number, never any sound.
     private static var mic: String { "voiceLevel2." + (AVCaptureDevice.default(for: .audio)?.uniqueID ?? "") }
-    private static func level() -> Float {
+    private static func level(_ clean: Bool = false) -> Float {
         #if TESTING
         return ProcessInfo.processInfo.environment["JARVIS_USUAL"].flatMap(Float.init) ?? 0
         #else
-        let d = UserDefaults.standard; if d.object(forKey: mic) != nil { return max(0, min(0.3, d.float(forKey: mic))) }
+        let d = UserDefaults.standard; if clean { return max(0, min(0.3, d.float(forKey: mic + ".echo"))) }; if d.object(forKey: mic) != nil { return max(0, min(0.3, d.float(forKey: mic))) }
         return max(0, min(0.3, d.float(forKey: mic.replacingOccurrences(of: "voiceLevel2", with: "voiceLevel")) * boost()))        // from before the microphone's own setting counted
         #endif
     }
-    private static func keep(_ v: Float) {
+    private static func keep(_ v: Float, _ clean: Bool) {
         #if !TESTING
-        UserDefaults.standard.set(v, forKey: mic)
+        UserDefaults.standard.set(v, forKey: mic + (clean ? ".echo" : ""))
         #endif
     }
     /// A microphone turned down in System Settings makes everybody quieter, the user too. This undoes that, so that loud enough means the same distance on every Mac. A microphone turned up stays as it is.
@@ -72,6 +72,8 @@ final class Voice {
         // New headphones, an unplugged mic, or waking from sleep all break the sound silently.
         watching.append(NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] n in
             guard let v = self, v.on, let e = v.engine, n.object as? AVAudioEngine === e else { return }
+            // Changing over closes the old microphone, and that stops the new one too. It only has to be started again; the second recorder is still there.
+            if v.bridge != nil { v.revive(e, 3); return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if v.on, v.engine === e, !e.isRunning { v.again() } }
         })
         watching.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in if self?.on == true { self?.stop() } })
@@ -131,7 +133,7 @@ final class Voice {
         ["yes", "yeah", "yep", "no", "nope", "ok", "okay", "stop", "next", "back", "pause", "continue", "enter", "undo", "close", "go back", "scroll down", "scroll up", "go on", "do it", "skip", "mute", "unmute"].contains(s.lowercased().filter { $0.isLetter || $0 == " " }.split(separator: " ").joined(separator: " ")) || Model.stops(s)
     }
     private func begin() {
-        session += 1; let s = session; on = true; usual = missed ? 0 : Voice.level(); missed = false; lock.withLock { near = Near(usual: usual); held = Held() }; room = []; first = (0, 0); closing = nil; ended = false; pending = 0; ears.warm()
+        session += 1; let s = session; on = true; usual = missed ? 0 : Voice.level(); anew = missed; missed = false; lock.withLock { near = Near(usual: usual); held = Held() }; room = []; first = (0, 0); closing = nil; ended = false; pending = 0; ears.warm()
         #if TESTING
         if let f = ProcessInfo.processInfo.environment["JARVIS_WAV"] { Task { @MainActor in await self.open(s, file: f) }; return }
         #endif
@@ -143,7 +145,7 @@ final class Voice {
     }
     func stop() {
         if on { missed = lock.withLock { !near.sure && near.others > 0.8 } }
-        on = false; session += 1; kept = []; clock?.invalidate(); quiet?.invalidate()
+        on = false; session += 1; kept = []; clock?.invalidate(); quiet?.invalidate(); give = nil; bridge?.stop(); bridge = nil; cleanSince = nil; clear = false
         if let e = engine { e.stop(); e.inputNode.removeTap(onBus: 0); engine = nil }
         lock.withLock { sink = nil; current = nil; waiting = [] }
         if let t = turn { turn = nil; t.feed.finish(); t.reader?.cancel(); Task { await t.a.cancelAndFinishNow() } }
@@ -189,7 +191,7 @@ final class Voice {
                 let w = String(r.text.characters), old = t.words
                 if r.isFinal { t.sure += " " + w; t.guess = "" } else { t.guess = w }
                 if t.words != old { t.changed = Date(); self?.lock.withLock { t.heardAny = true } }
-                if let v = self, v.session == s, v.turn === t, !t.words.isEmpty, t.words != old, !Voice.distant(t.top, usual: v.usual, t.words) { v.partial(Voice.tidy(t.words)); v.rest() }
+                if let v = self, v.session == s, v.turn === t, !t.words.isEmpty, t.words != old, !Voice.distant(t.top, usual: v.usual, t.words) { v.clear = v.theirs(t); v.partial(Voice.tidy(t.words)); v.rest() }
                 if let v = self, v.turn === t, t.words.isEmpty, !old.isEmpty { v.nothing() }
             } } catch { self?.broke(t, s); throw error }
         }
@@ -205,14 +207,18 @@ final class Voice {
     @MainActor private func check(_ loc: Locale, _ s: Int) {
         guard session == s, let t = turn else { return }
         // Now and then a microphone stays on but goes silent for good.
-        if engine != nil, Date().timeIntervalSince(lastSound) > 4 { again(); return }
+        if engine != nil || bridge != nil, Date().timeIntervalSince(lastSound) > 4 { again(); return }
+        // On some Macs that way may give nothing at all. Then the ordinary microphone comes back.
+        if let c = cleanSince, Date().timeIntervalSince(c) > 8, peak < 1e-7 { Echo.broken = true; Log.add("can't take out the mac's sound"); again(); return }
+        // Something began to play while eve was listening. Asked twice, as a short sound is over by then.
+        if cleanSince == nil, give != nil, Date().timeIntervalSince(asked) > 1 { asked = Date(); let p = Echo.playing(); if p, played { clean(s) }; played = p }
         let still = Date().timeIntervalSince(t.changed), hush = Date().timeIntervalSince(loud), spoke = !t.words.isEmpty || t.voiced > 0.12
         if let c = closing {
             let waited = Date().timeIntervalSince(c)
             if waited > 8 || (pending == 0 && (ended || !spoke)) { stop(); return }
             if ended { return }
         }
-        guard spoke else { return }
+        guard spoke else { return }; clear = theirs(t)
         if t.told, t.early?.mark != loud { t.told = false; goesOn() }
         let quick = instant(Voice.tidy(t.words)) || (t.early?.mark == loud && t.whisper.map(instant) == true)
         if hush > 0.12, !t.words.isEmpty, t.seen != t.words { t.seen = t.words; t.primed = t.words; let w = Voice.tidy(t.words); t.song = song(w) && !Voice.unfinished(w); ready(w) }
@@ -251,28 +257,29 @@ final class Voice {
             do { try await t.start?.value; try await t.a.finalizeAndFinishThroughEndOfInput(); try await t.reader?.value } catch {}
             guard session == s || kept.contains(s) else { return }
             let apple = Voice.tidy(t.words)
+            func hand(_ a: String, _ b: String) { clear = theirs(t); heard(a, b) }
             guard !apple.isEmpty else {
                 // Apple can miss a single short word. Whisper alone is trusted only with the few it can't have made up from noise.
-                var g = await early?.value; if g == nil, !ears.there { g = await ears.words(t.sound) }; let w = Voice.tidy(g ?? ""); Voice.command(w) && !Voice.distant(t.top, usual: usual, w) ? heard(w, "") : nothing(); return
+                var g = await early?.value; if g == nil, !ears.there { g = await ears.words(t.sound) }; let w = Voice.tidy(g ?? ""); Voice.command(w) && !Voice.distant(t.top, usual: usual, w) ? hand(w, "") : nothing(); return
             }
             // If the user really has gone quieter, this soon lets them through again.
             if Voice.distant(t.top, usual: usual, apple) { usual *= 0.9; lock.withLock { near.usual = usual }; nothing(); return }
-            usual = max(min(t.top, 0.3), usual * 0.8); lock.withLock { near.usual = usual; near.sure = true }; Voice.keep(usual)
+            usual = max(min(t.top, 0.3), usual * 0.8); lock.withLock { near.usual = usual; near.sure = true }; Voice.keep(usual, cleanSince != nil)
             #if TESTING
             log("apple done")
             #endif
             // One or two words are where the fast guesses go wrong. Unless it is a word eve knows, it is heard again before anything is done.
-            if !ears.there, Voice.command(apple) { heard(apple, ""); return }        // a word it knows, heard as such
+            if !ears.there, Voice.command(apple) { hand(apple, ""); return }        // a word it knows, heard as such
             if !ears.there, apple.split(separator: " ").count < 3 {
                 var w = await early?.value; if w == nil { w = await ears.words(t.sound) }; let x = Voice.tidy(w ?? "")
                 guard session == s || kept.contains(s) else { return }
-                if Voice.trust(x, apple) { Voice.hum(x) ? nothing() : heard(x, apple); return }
+                if Voice.trust(x, apple) { Voice.hum(x) ? nothing() : hand(x, apple); return }
             }
-            if instant(apple) { heard(apple, ""); return }
-            if let w = t.whisper, early != nil, instant(w), Voice.trust(w, apple) { heard(w, apple); return }
+            if instant(apple) { hand(apple, ""); return }
+            if let w = t.whisper, early != nil, instant(w), Voice.trust(w, apple) { hand(w, apple); return }
             // A song by its name: both versions are looked at later, so nothing is listened to a second time.
             if song(apple), !Voice.unfinished(apple) {
-                if let w = t.whisper, song(w), Voice.trust(w, apple), Voice.plain(w).last == Voice.plain(apple).last { heard(w, apple) } else { heard(apple, t.whisper ?? "") }; return
+                if let w = t.whisper, song(w), Voice.trust(w, apple), Voice.plain(w).last == Voice.plain(apple).last { hand(w, apple) } else { hand(apple, t.whisper ?? "") }; return
             }
             // Whisper can be slow to wake up. After three seconds, Apple's words are good enough.
             let slow = Task {
@@ -285,7 +292,7 @@ final class Voice {
             }
             let whisper = Voice.tidy(answer ?? "")
             guard session == s || kept.contains(s) else { return }
-            Voice.trust(whisper, apple) ? heard(whisper, apple) : Voice.hum(apple) ? nothing() : heard(apple, "")
+            Voice.trust(whisper, apple) ? hand(whisper, apple) : Voice.hum(apple) ? nothing() : hand(apple, "")
         }
     }
     private static func plain(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
@@ -346,7 +353,7 @@ final class Voice {
         o.frameLength = b.frameLength; memcpy(p[0], q[0], Int(b.frameLength) * 4); return o
     }
     /// Nothing the user said got through last time. They may have moved away or speak softly now, so the next time starts without knowing how loud they are.
-    private var missed = false
+    private var missed = false, anew = false
     private func take(_ raw: AVAudioPCMBuffer, _ conv: AVAudioConverter, _ fmt: AVAudioFormat, _ s: Int) {
         #if TESTING
         if ProcessInfo.processInfo.environment["JARVIS_OLDEARS"] != nil {        // how it was before, to compare
@@ -389,9 +396,64 @@ final class Voice {
         node.installTap(onBus: 0, bufferSize: 2048, format: f) { [weak self] b, _ in
             guard let v = self, let c = b.floatChannelData, b.frameLength > 0, let m = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: b.frameLength) else { return }
             m.frameLength = b.frameLength; memcpy(m.floatChannelData![0], c[0], Int(b.frameLength) * 4)
-            v.take(m, conv, fmt, s)
+            v.from(.plain, m, conv, fmt, s)
         }
         cleaner = Cleaner(mono); engine = e; lastSound = Date(); e.prepare(); do { try e.start() } catch { throw Fail("The microphone didn't start. Try again.") }
+        give = { [weak self] m, from in self?.from(from, m, conv, fmt, s) }; way = mono; asked = Date(); played = false; line.sync { source = .plain }
+        if Echo.playing() { clean(s) }
+    }
+
+    // MARK: Over the Mac's own sound
+    /// The faintest sound that counts then. A person at the Mac has measured 0.017, and what is left of a song mostly under 0.005.
+    static let faint: Float = 0.005
+    private enum Source { case plain, bridge, clean }
+    /// Where the sound comes from right now. Only ever one of them, and only looked at in `line`.
+    private var source = Source.plain; private let line = DispatchQueue(label: "eve.mic")
+    private var give: ((AVAudioPCMBuffer, Source) -> Void)?, way: AVAudioFormat?, bridge: Echo.Bridge?, asked = Date.distantPast, played = false
+    /// Since when the Mac's own sound is taken out.
+    private var cleanSince: Date?
+    /// What was heard last was surely the user, and not a song from this Mac.
+    private(set) var clear = false
+    private func theirs(_ t: Turn) -> Bool { Echo.theirs(since: cleanSince, top: t.top, usual: usual) }
+    /// Changes over, without missing a word: first the second recorder, then macOS's own way of taking the sound out.
+    private func clean(_ s: Int) {
+        guard session == s, bridge == nil, cleanSince == nil, !Echo.broken, let give, let way, way.sampleRate == 48000 else { return }
+        bridge = Echo.Bridge(way) { give($0, .bridge) }
+        guard let bridge else { Echo.broken = true; return }; bridge.start()
+    }
+    private func from(_ f: Source, _ b: AVAudioPCMBuffer, _ conv: AVAudioConverter, _ fmt: AVAudioFormat, _ s: Int) {
+        line.sync {
+            if f != source {
+                switch (source, f) {
+                case (.plain, .bridge): source = f; DispatchQueue.main.async { self.crossed(s) }
+                case (.bridge, .clean):
+                    // How loud people come out this way differs a lot, so there is a level of its own for it, and until that is known nearly everything counts.
+                    let u = anew ? 0 : Voice.level(true); source = f; gain = 1; lock.withLock { near.usual = u; near.sure = false; near.least = Voice.faint }
+                    DispatchQueue.main.async { guard self.session == s else { return }; self.bridge?.stop(); self.bridge = nil; self.cleanSince = Date(); self.usual = u; self.peak = 0; self.room = []; Log.add("hears past the mac's sound") }
+                default: return
+                }
+            }
+            take(b, conv, fmt, s)
+        }
+    }
+    private func revive(_ e: AVAudioEngine, _ left: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            guard self.on, self.engine === e, self.bridge != nil, !e.isRunning else { return }
+            if (try? e.start()) != nil { return }
+            if left > 0 { self.revive(e, left - 1) } else { Echo.broken = true; self.engine = nil; Log.add("can't take out the mac's sound") }
+        }
+    }
+    private func crossed(_ s: Int) {
+        guard session == s, let give, let way else { return }
+        if let e = engine { engine = nil; e.stop(); e.inputNode.removeTap(onBus: 0) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let e = try? Echo.microphone(way) { give($0, .clean) }
+            DispatchQueue.main.async {
+                guard self.session == s else { e?.stop(); e?.inputNode.removeTap(onBus: 0); return }
+                // The second recorder is a microphone too, so it simply goes on.
+                if e == nil { Echo.broken = true; Log.add("can't take out the mac's sound") }; self.engine = e; if let e, !e.isRunning { self.revive(e, 3) }
+            }
+        }
     }
     private static func convert(_ b: AVAudioPCMBuffer, _ c: AVAudioConverter, _ fmt: AVAudioFormat) -> AVAudioPCMBuffer? {
         guard let o = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(Double(b.frameLength) * fmt.sampleRate / b.format.sampleRate) + 64) else { return nil }

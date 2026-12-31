@@ -158,12 +158,12 @@ final class Model: ObservableObject {
             self.hearing = true; MenuBook.shared.refresh(); self.warmBrain()
             // Work pauses while the user adds something, but a TV talking on and on can't hold it up.
             // Words of the song that is on are nobody's request, and pressing Play can't cut anyone off.
-            if self.talkOff == nil, !self.onlyMusic, !Songs.lyrics(p, answering: self.askedBack) { self.tools.userTalking = true; self.talkOff = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.tools.userTalking = false } }
+            if self.talkOff == nil, !self.onlyMusic, !Songs.lyrics(p, answering: self.askedBack, clear: self.voice.clear) { self.tools.userTalking = true; self.talkOff = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.tools.userTalking = false } }
             // "Stop" works the moment it is said.
             if self.busy || self.tune != nil, Model.stops(p) { self.stop() }
         }
         voice.instant = { self.teach.brisk($0) || !self.brain.taken && self.question == nil && Model.quick($0)?.whole == true }
-        voice.ready = { if !self.locked, self.question == nil, !Songs.lyrics($0, answering: self.askedBack) { Songs.Early.begin($0, page: !self.busy && !self.brain.taken) } }; voice.song = { self.question == nil && Songs.named($0) }
+        voice.ready = { if !self.locked, self.question == nil, !Songs.lyrics($0, answering: self.askedBack, clear: self.voice.clear) { Songs.Early.begin($0, page: !self.busy && !self.brain.taken) } }; voice.song = { self.question == nil && Songs.named($0) }
         voice.nothing = { self.quiet() }
         voice.working = { self.busy }
         voice.heard = { s, other in
@@ -180,7 +180,7 @@ final class Model: ObservableObject {
                 if ["no", "nope", "no thanks", "no thank you", "don't", "do not"].contains(w.trimmingCharacters(in: .punctuationCharacters)) { self.decide(false) } else { self.step = "Press Yes or No" }
                 return
             }
-            if Songs.lyrics(s, answering: self.askedBack) { Log.add("ignored a song"); return }
+            if Songs.lyrics(s, answering: self.askedBack, clear: self.voice.clear) { Log.add("ignored a song"); return }
             var all = s
             if let u = self.tune, s.split(separator: " ").count > 1, Songs.fit(s, u.words) == 1 { Log.add("same request again"); return }
             if self.busy {
@@ -200,7 +200,7 @@ final class Model: ObservableObject {
             if ProcessInfo.processInfo.environment["JARVIS_NOSOON"] != nil { return }
             log("head start: " + w)
             #endif
-            if self.teach.takes(w) || self.teach.takes(other) || Songs.lyrics(w, answering: self.askedBack) { return }
+            if self.teach.takes(w) || self.teach.takes(other) || Songs.lyrics(w, answering: self.askedBack, clear: self.voice.clear) { return }
             guard Back.words(w) == nil, self.tools.back.map({ !$0.needed && !Model.followsOn(w, answering: self.askedBack) }) ?? true else { return }
             guard !self.busy, !self.brain.busy, self.question == nil, !self.needSignIn, !self.locked, !Net.offline, self.watch?.isValid != true,
                   !Model.stops(w), !Model.clears(w), !Voice.command(w), Model.quick(w) == nil, Model.quick(other) == nil, Model.lead(w) == nil, Memory.shared.recall(w, front: Memory.front) == nil else { return }

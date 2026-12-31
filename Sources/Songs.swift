@@ -206,15 +206,15 @@ enum Songs {
     static func heard(_ s: String, _ app: String) { if s == "Playing" { changed = Date() }; if s == "Playing" { state = .init(on: true, app: app) } else if app == state.app || !state.on { state = .init(on: false, paused: s == "Paused", app: app) } }
 
     /// Songs out of the Mac's own speakers reach the microphone, and nobody means the words in them. Then only what is clearly an order counts.
-    static func lyrics(_ s: String, answering: Bool) -> Bool {
-        guard state.on, !answering, speakers() else { return false }; return !forEve(s)
+    static func lyrics(_ s: String, answering: Bool, clear: Bool = false) -> Bool {
+        guard state.on, !answering, !clear, speakers() else { return false }; return !forEve(s)
     }
     private static let calls = rx(#"^(?:(?:ok|okay|hey|hi|um|uh|so|please)[, ]+)*(?:eve|jarvis|can you|could you|will you|would you|please)\b|\b(?:eve|please)[.!?]*$"#)
     static func forEve(_ s: String) -> Bool { hits(calls, s) || Voice.command(s) || Model.quick(s) != nil || Model.commands(Direct.trim(s)) }
     #if TESTING
     static var loud: Bool?
     #endif
-    private static func speakers() -> Bool {
+    static func speakers() -> Bool {
         #if TESTING
         if let loud { return loud }
         #endif
