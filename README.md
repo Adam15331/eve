@@ -56,7 +56,7 @@ cd eve
 zsh build.sh
 ```
 
-3. Allow the **microphone** when eve asks. It only listens while it's open. That is all it needs to start, and opening apps and websites never needs more. The first time you open Downloads, Desktop or Documents, your Mac may ask whether eve can look in that folder.
+3. The first time, eve shows you around: eight short screens, or press **Skip**. They stay in its menu as **How eve works**. Then allow the **microphone** when eve asks. It only listens while it's open. That is all it needs to start, and opening apps and websites never needs more. The first time you open Downloads, Desktop or Documents, your Mac may ask whether eve can look in that folder.
 4. Sign in to **one** AI: [Claude Code](https://claude.com/claude-code) **or** the [ChatGPT app](https://chatgpt.com/download). You don't need both.
 5. When eve says "All set! Try saying: open my downloads", try it.
 
