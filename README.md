@@ -19,20 +19,22 @@ Everyday things happen at once, without asking an AI. For everything else, eve c
 - One AI: [Claude Code](https://claude.com/claude-code), signed in with your own Claude plan, **or** the [ChatGPT app](https://chatgpt.com/download), opened and signed in (it includes Codex). No API key is needed
 - English. eve understands only English, and its captions are only for videos in English
 
-eve itself is free. Claude and ChatGPT are not part of it, and what you ask counts towards your own plan. Check Anthropic's or OpenAI's terms for how your plan may be used with other apps. With both installed, eve uses Claude; right-click the bar and choose **Think with** to switch. In our practice jobs both got the everyday ones right, and Claude was about twice as quick.
+eve itself is free. Claude and ChatGPT are not part of it, and what you ask counts towards your own plan. Check Anthropic's or OpenAI's terms for how your plan may be used with other apps. With both installed, eve uses Claude; click your pet and choose **Think with** to switch. In our practice jobs both got the everyday ones right, and Claude was about twice as quick.
 
 ## More it can do
 
 - **Teach it a job.** Say "watch me", do the job, say "done" and give it a name. Later, say "do" and the name. Passwords are left out, and sending, paying or deleting still asks each time.
 - **Follows you, not the TV.** Fan noise is filtered out, and voices much quieter than yours are ignored. Somebody as loud as you can still get through.
+- **Understands you better.** Each sentence is heard by up to three listeners on your Mac, and eve goes by what makes sense. One of them is a stronger listener that eve downloads once by itself, about 465 MB. It waits for Wi-Fi or a cable, needs 3 GB of free space, and until it's there Apple's own listeners do the job. With computer voices speaking clearly in everyday English, under 1 word in 100 came out wrong. Strong accents, noise and distance still cause more mistakes. To do without it, click your pet and untick **Better listening**: that also deletes it.
+- **Lets you correct it.** If eve mishears, say "No, I said Bali" and it does it again with the right word. If it can't tell two places apart, it asks. This is new and hasn't been tried much yet.
 - **Hears you over your own music.** While a song, video or game plays from your Mac's speakers, eve takes that sound out of what the microphone hears, the way video calls do. It needs about a second for that after you turn it on, and what's playing may get a little quieter while eve listens. This is new and hasn't been tried much yet.
-- **Stage mode.** For when other people are talking. Right-click the bar and tick "Stage mode": eve then only does short commands it knows, or what starts with "Eve", and ignores everything else. It doesn't update itself while this is on.
+- **Stage mode.** For when other people are talking. Click your pet and tick "Stage mode": eve then only does short commands it knows, or what starts with "Eve", and ignores everything else. It doesn't update itself while this is on.
 - **Skips the clicking.** Menu commands, reminders, calendar events, notes, dark mode and renaming files are done directly. Your Mac asks once before eve may use Reminders, Calendar, Notes or your music app.
 - **Plays your music straight away.** "Play music", "play my gym playlist", "play Hello by Adele on Spotify", "next song", "what song is this". Songs and playlists in your Apple Music library are played directly, without clicking around. For any other song, eve looks the name up with Apple, opens it in Apple Music, Spotify or SoundCloud and presses play. If it can't find it there, your AI takes over. In Spotify it can also play, pause and skip. SoundCloud opens in your browser, and there only songs you name work this way. Songs in Spotify and SoundCloud are new and haven't been tried much yet. While Apple Music or Spotify plays from your Mac's speakers, eve ignores the lyrics.
 - **Edits video by itself.** "Cut the dead air", "make a 30 second rough cut with music", "add captions", "make a vertical version". Always a new file; the original is never changed.
 - **Work in the background.** Start with "in the background" and eve works in another app without taking your mouse. Some apps can't be worked this way, and eve will tell you.
-- **Use it from your phone.** Right-click the bar and pick "Use from my phone". Same Wi-Fi only, one phone at a time, and it turns itself off after two hours. Use it only on Wi-Fi you trust.
-- **A baby dragon.** It sits by the bar and shows what eve is doing. Right-click the bar to turn it on or off.
+- **Use it from your phone.** Click your pet and pick "Use from my phone". Same Wi-Fi only, one phone at a time, and it turns itself off after two hours. Use it only on Wi-Fi you trust.
+- **A baby dragon.** It sits by the bar and shows what eve is doing. Click it for the menu, and drag it to move it. There are five other pets to choose from, or none.
 
 <p align="center"><img src="images/dragon.png" alt="eve's baby dragon" width="170"></p>
 
@@ -65,27 +67,27 @@ Two more permissions come up **once each**, the first time a job really needs th
 
 If eve can't find a file you ask for, your Mac may ask about your **Desktop, Documents and Downloads** folders then too, once for each. The first time you ask for a note, a reminder or a calendar event, it asks about that app too.
 
-To turn them on later, right-click the bar and choose **Allow control of the Mac** or **Allow seeing the screen**. macOS itself may check with you now and then about screen access. That question comes from your Mac, and eve can't switch it off.
+To turn them on later, click your pet and choose **Allow control of the Mac** or **Allow seeing the screen**. macOS itself may check with you now and then about screen access. That question comes from your Mac, and eve can't switch it off.
 
-To do both at the start instead, right-click the bar and choose **Set up eve**.
+To do both at the start instead, click your pet and choose **Set up eve**.
 
 **Your dragon does the talking.** When eve has something to tell you, the dragon flies to the top left and says it in a speech bubble. Timers, screenshots, volume, brightness, and questions like "how much battery do I have?" are done on your Mac straight away, without asking your AI.
 
 **Turn eve on and off by holding Shift** for about a second, by itself. Off means it stops what it's doing and stops listening. Typing capitals or Shift-clicking doesn't set it off, and it's ignored in games. eve only looks at whether that key is down, not at what you type.
 
-After your Mac restarts, open eve once from your Applications folder. To have it ready by itself instead, right-click the bar and tick **Open when my Mac starts**. It then waits out of sight, with the microphone off, until you hold Shift.
+After your Mac restarts, open eve once from your Applications folder. To have it ready by itself instead, click your pet and tick **Open when my Mac starts**. It then waits out of sight, with the microphone off, until you hold Shift.
 
-To change it, right-click the bar. **Turn on and off with** has holding Control, holding Option or no keys, and **Choose your own keys** lets you press the ones you want, such as Control + Option + K.
+To change it, click your pet. **Turn on and off with** has holding Control, holding Option or no keys, and **Choose your own keys** lets you press the ones you want, such as Control + Option + K.
 
 **Say "stop" to stop a job.** Say it again and eve turns off.
 
-**Click the "…" on eve's bar for its menu,** or right-click the bar. It's the bar at the top of the screen, not the Dock icon. The menu is where you use it from your phone, choose Claude or ChatGPT, set it up again, and turn the dragon on or off.
+**Click your pet for eve's menu.** It's the little dragon by the bar. While eve is working, clicks go through it, so wait until eve is done. The menu is where you use it from your phone, choose Claude or ChatGPT, set it up again, and pick another pet. If you choose **None**, right-click the bar for the menu instead.
 
 You can stop eve at any time by pressing Esc twice, quickly, in any app. That also ends a question it is asking, or showing it a job.
 
 When eve asks Yes or No, you can click, or press Control + Command + Y to answer with the keyboard. Tab chooses and Space presses. VoiceOver, Switch Control and Voice Control can press Yes too, while they are switched on. Other programs can't.
 
-**eve updates itself.** It checks this page every minute. A new version is built quietly in the background, which takes a minute or two, and eve changes over as soon as it isn't in use. If its bar is open, it waits for a short pause. It never does this in the middle of a job, and it waits while you play a game or use Low Power Mode. The permissions stay on. If a new version doesn't build or won't open, the old one stays. To check now, right-click the bar and choose **Check for updates**. To turn this off, untick **Update by itself** there.
+**eve updates itself.** It checks this page every minute. A new version is built quietly in the background, which takes a minute or two, and eve changes over as soon as it isn't in use. If its bar is open, it waits for a short pause. It never does this in the middle of a job, and it waits while you play a game or use Low Power Mode. The permissions stay on. If a new version doesn't build or won't open, the old one stays. To check now, click your pet and choose **Check for updates**. To turn this off, untick **Update by itself** there.
 
 - Each version is signed by the maker, and eve refuses one that isn't. You are still trusting the maker's updates, so turn this off if you'd rather read the code first.
 - If you change the code, your copy never updates itself. Neither does one that couldn't make its own signing key. The build tells you if either is so.
@@ -101,7 +103,7 @@ The first build makes a signing key that stays on your Mac, in `Library/Applicat
 - **It asks you to sign in.** Press the sign-in button and finish on the page that opens.
 - **Holding Shift does nothing.** eve has to be open: open it from your Applications folder. It opens itself again after a crash, but not after you choose **Quit eve**. In a game, Shift is left to the game.
 - **It can't hear you.** Check that eve is on in System Settings, Privacy & Security, Microphone. You can also type.
-- **It mishears a short word.** eve uses Apple's own speech recognition, and a very short word said alone, like "pause" or "mute", can come out wrong. Say a bit more, like "pause the music". To stop eve without talking, hold Shift for about a second or press Esc twice.
+- **It mishears a short word.** A very short word said alone, like "pause" or "mute", can come out wrong. Say a bit more, like "pause the music". To stop eve without talking, hold Shift for about a second or press Esc twice.
 - **"Open my downloads" works, but bigger jobs don't.** Downloads needs no AI, so check your AI's sign-in and your internet.
 
 ## If an AI is helping you install this
@@ -144,6 +146,8 @@ That is the first move. Finishing a whole job takes longer, depending on how man
 - While phone control is on, a picture of your screen goes to your phone over your own Wi-Fi.
 - To look for updates, eve asks GitHub once a minute whether this page has changed. It sends nothing about you.
 - Your voice is turned into words on your Mac. The sound is never sent anywhere.
+- The stronger listener is downloaded once from Hugging Face. Like any download, that shows them your internet address. Nothing about you or what you say is sent.
+- When you correct a misheard word, eve keeps that pair of words on your Mac, up to 60 of them. "Forget everything you've learned" clears them.
 - Finding pages from your browser history is off until you turn it on. The history is never sent anywhere.
 
 ## Safety
@@ -157,3 +161,5 @@ No filter catches everything. It can still make mistakes, so keep an eye on it. 
 ## Licence
 
 MIT: use it, change it and share it. eve is not made by, or connected to, Anthropic or OpenAI.
+
+The stronger listener is [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA, [made ready for Macs by FluidInference](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It isn't part of this code.
