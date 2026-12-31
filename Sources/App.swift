@@ -157,17 +157,19 @@ final class Model: ObservableObject {
             }
         }
         voice.partial = { p in
-            self.hearing = true; MenuBook.shared.refresh(); self.warmBrain()
+            // A TV or a chat in the room doesn't make eve look up, and while it works only words for eve do.
+            let who = self.who(p); self.hearing = self.busy ? who == .yes : who != .no; MenuBook.shared.refresh(); if who != .no { self.warmBrain() }
             // Work pauses while the user adds something, but a TV talking on and on can't hold it up.
             // Words of the song that is on are nobody's request, and pressing Play can't cut anyone off.
-            if self.talkOff == nil, !self.onlyMusic, self.meant(p), !Songs.lyrics(p, answering: self.askedBack, clear: self.voice.clear) { self.tools.userTalking = true; self.talkOff = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.tools.userTalking = false } }
+            if who == .yes, self.talkOff == nil, !self.onlyMusic, self.meant(p), !Songs.lyrics(p, answering: self.askedBack, clear: self.voice.clear) { self.tools.userTalking = true; self.talkOff = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.tools.userTalking = false } }
             // "Stop" works the moment it is said.
             if self.busy || self.tune != nil, Model.stops(p) { self.stop() }
         }
         voice.instant = { self.teach.brisk($0) || self.ear.brisk($0) || !self.brain.taken && self.question == nil && Model.quick($0)?.whole == true }
         voice.ready = { if !self.locked, self.question == nil, !Songs.lyrics($0, answering: self.askedBack, clear: self.voice.clear) { Songs.Early.begin($0, page: !self.busy && !self.brain.taken) } }; voice.song = { self.question == nil && Songs.named($0) }
         voice.nothing = { self.quiet() }
-        voice.working = { self.busy }
+        voice.working = { self.busy }; voice.owner = { self.who($0, $1) }
+        brain.overheard = { self.overheard.take($0) }
         voice.heard = { s, other in
             defer { self.quiet() }
             #if TESTING
@@ -184,10 +186,17 @@ final class Model: ObservableObject {
             }
             if Songs.lyrics(s, answering: self.askedBack, clear: self.voice.clear) { Log.add("ignored a song"); return }
             if !self.meant(s, other) { Log.add("not for eve"); return }
+            let who = self.who(s, other); if who == .no { Log.add("somebody else talking"); return }
             var s = s, other = other; if self.corrected(&s, &other) { return }        // "No, I said Bali"
             if let d = self.voice.doubt, d.0 == s, self.unsure(d.0, d.1) { return }        // "Bali or Boston?"
             var all = s
             if let u = self.tune, s.split(separator: " ").count > 1, Songs.fit(s, u.words) == 1 { Log.add("same request again"); return }
+            // It may be for eve, and it may not. The work goes on; the AI hears it with its next result.
+            if self.busy, who == .maybe {
+                let likely = Meant.judge(s, busy: false) == .yes
+                if self.brain.taken { Log.add("heard while working"); self.overheard.add(s, likely: likely); return }
+                if !likely { Log.add("somebody else talking"); return }        // no AI is on it that could tell
+            }
             if self.busy {
                 // Said again because it took a while. Starting over would only take longer.
                 if Songs.fit(s, self.last) == 1, s.split(separator: " ").count > 1 { Log.add("same request again"); return }
@@ -197,7 +206,8 @@ final class Model: ObservableObject {
                 else if self.brain.taken, !self.brain.acted || self.tools.stopped { all = (self.last + " " + s).trimmingCharacters(in: .whitespaces) }
                 else if w.split(separator: " ").count < 3, Model.quick(s) == nil, !Voice.command(s), !w.hasPrefix("scroll"), !Model.commands(s), !Intent.refuses(s), !Memory.complains(s), !["no", "wait", "actually", "jarvis", "hey jarvis", "eve", "hey eve", "instead"].contains(where: { w.hasPrefix($0) }) { Log.add("ignored stray words"); return }     // stray words don't interrupt work
             }
-            self.ear.began(all, other); self.submit(all, other: other, spoken: true)
+            let kept = who == .maybe && !self.busy ? self.note : nil
+            self.doubtful = who == .maybe && !self.busy; self.ear.began(all, other); self.submit(all, other: other, spoken: true); self.doubtful = false; self.unsureWho = who == .maybe ? (self.ticket, kept) : nil
         }
         // Claude starts thinking while the sentence is still settling. Nothing may be touched until it is confirmed.
         voice.soon = { w, other in
@@ -205,12 +215,12 @@ final class Model: ObservableObject {
             if ProcessInfo.processInfo.environment["JARVIS_NOSOON"] != nil { return }
             log("head start: " + w)
             #endif
-            if !self.meant(w, other) { return }
+            if !self.meant(w, other) || self.who(w, other) == .no { return }
             if self.teach.takes(w) || self.teach.takes(other) || Songs.lyrics(w, answering: self.askedBack, clear: self.voice.clear) { return }
             guard Back.words(w) == nil, self.tools.back.map({ !$0.needed && !Model.followsOn(w, answering: self.askedBack) }) ?? true else { return }
             guard !self.ear.expects(w), !self.busy, !self.brain.busy, self.question == nil, !self.needSignIn, !self.locked, !Net.offline, self.watch?.isValid != true,
                   !Model.stops(w), !Model.clears(w), !Voice.command(w), Model.quick(w) == nil, Model.quick(other) == nil, Model.lead(w) == nil, Memory.shared.recall(w, front: Memory.front) == nil else { return }
-            self.tools.back = nil; Log.add("head start"); self.brain.headStart(w, Brain.spoken(w, other))
+            self.tools.back = nil; Log.add("head start"); self.brain.headStart(w, Brain.spoken(w, other) + (self.who(w, other) == .maybe ? Meant.doubt : ""))
         }
         voice.goesOn = { self.brain.drop() }
         voice.nothing = { self.brain.drop() }
@@ -222,6 +232,22 @@ final class Model: ObservableObject {
     }
     /// Stage mode: an order eve knows, its name, or the answer to its own question.
     private func meant(_ s: String, _ other: String = "") -> Bool { !Stage.on || askedBack || question != nil || Stage.meant(s, other, sure: Model.quick(s) != nil || Model.quick(other) != nil) }
+    // MARK: Who is talking to whom
+    private var overheard = Meant.Aside()
+    /// The request that may not have been one, and the note it took away.
+    private var doubtful = false
+    private var unsureWho: (ticket: Int, note: String?)?
+    /// Whether these words are for eve. An answer to its question is, and so is the rest of a request that has only just begun.
+    func who(_ s: String, _ other: String = "") -> Meant {
+        if askedBack || question != nil || ear.expects(s) || teach.takes(s) || half && Date().timeIntervalSince(spokeAt) < 20 { return .yes }
+        let known = Model.quick(s) != nil || !other.isEmpty && Model.quick(other) != nil || Songs.named(s)
+        let m = Meant.judge(s, other, busy: busy, order: known, job: busy ? last : ""); if m == .yes { return m }
+        // The rest of a sentence that broke off: "search for", and then "red shoes".
+        if busy, brain.taken, !brain.acted, bySpeech, Date().timeIntervalSince(spokeAt) < 4 { return Voice.unfinished(last) ? .yes : .maybe }
+        if !busy, m == .maybe, Date().timeIntervalSince(spokeAt) < 30, Meant.turns(s) { return .yes }
+        if !busy, m == .no, Date().timeIntervalSince(spokeAt) < 60, Model.followsOn(s) { return .maybe }
+        return m
+    }
     // MARK: Misheard words
     let ear = Misheard.Ear()
     /// "No, I said Bali", or the answer to "Bali or Bari?". True if that was all; otherwise the words may have been put right, and go on as always.
@@ -252,7 +278,13 @@ final class Model: ObservableObject {
     /// Every request ends here if Claude finished. Nothing is ever met with plain silence.
     private func finished(_ s: String) {
         Log.add("answered", Pulse.since); raced = false
+        if let s = overheard.late() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { if !self.busy, self.question == nil, !self.locked { Log.add("said as it ended"); self.submit(s, spoken: true) } } }
         if watch?.isValid == true { return }        // the permission note stays up
+        // It wasn't spoken to: nothing is said, and what stood there before comes back.
+        if Meant.silent(s), !brain.acted {
+            Log.add("wasn't for eve"); let was = unsureWho.flatMap { $0.ticket == ticket ? $0.note : nil }; unsureWho = nil; if writing { clearNote() }; hint = nil; half = false; tools.request = ""; settled = ""
+            if let was { tell(was, answer: true) }; return
+        }
         if let b = tools.back, handsOver(b) { return }
         switch Terse.out(s, ask: last, acted: brain.acted, stumbled: brain.stumbled, mayCarry: carried != ticket && !brain.refused && !brain.retried, why: brain.missed) {
         case .show(let t): askedBack = t.contains("?"); tell(t, answer: true); return
@@ -806,7 +838,7 @@ final class Model: ObservableObject {
         half = false; askedBack = false; spokeAt = Date(); ticket += 1; retried = false; bySpeech = spoken; hint = nil; typedAsk = spoken ? nil : t
         Model.forget(); text = ""; watch?.invalidate(); clearNote(); last = t; clearMarks(); decide(false); refocus(); if !spoken { quiet(); ear.forget() }
         Log.add(spoken ? "asked by voice" : "asked by typing"); Pulse.start()
-        sent = before + (spoken ? Brain.spoken(t, other, all: voice.versions) : t) + (working && !waiting ? "\n[Said while you were still working on the request before. If this adds to it, finish both.]" : "")
+        sent = before + (spoken ? Brain.spoken(t, other, all: voice.versions) : t) + (doubtful ? Meant.doubt : "") + (working && !waiting ? "\n[Said while you were still working on the request before. If this adds to it, finish both.]" : "")
         sent += failed + side.note; learning = nil
         if let j = teach.wants(Back.words(t) ?? t, other) { if tools.back == nil, !brain.taken, !led, !cut { brain.drop(); follow(j.job, from: j.next, t); return }; sent += "\n" + Taught.told(j.job, from: j.next); if Intent(t).clear { tools.request += "\nask me first" } }
         if let quick { brain.drop(); now(quick, t); return }
@@ -846,7 +878,7 @@ final class Model: ObservableObject {
     func dismiss() { Model.forget(); watch?.invalidate(); clearNote() }
     func stop() {
         if busy || tune != nil || question != nil || tools.back != nil { cutAt = Date() }
-        teach.halt(); tune?.off = true; tune = nil; ear.hush()
+        teach.halt(); tune?.off = true; tune = nil; ear.hush(); overheard.clear()
         if let r = repeated, replaying || Date().timeIntervalSince(r.at) < 5 { Memory.shared.forget(r.job); repeated = nil }; if replaying { tools.halt(); endReplay(); Log.add("stop"); step = "Stopping"; say("Stopped") }; learning = nil
         tools.back = nil; leading = false; Model.forget(); last = ""; held = nil; tools.request = ""; settled = ""; half = false; askedBack = false; ticket += 1; stoppedAt = Date(); if watch?.isValid == true { watch?.invalidate(); clearNote() }
         decide(false); clearMarks(); if busy { Log.add("stop"); step = "Stopping"; say("Stopped") }; clearNote()

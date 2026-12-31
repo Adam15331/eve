@@ -19,8 +19,15 @@ enum Echo {
         #if ASKS
         if let fake { return fake }
         #endif
-        return Songs.speakers() && (Songs.state.on || busy())
+        return Songs.speakers() && (Songs.state.on || busy()) && !muted()
         #endif
+    }
+    /// The Mac's sound is off, so there is nothing to take out. Its way of doing that then gives only silence, and eve would be deaf for some seconds.
+    private static func muted() -> Bool {
+        var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain), d = AudioObjectID(0), n = UInt32(4), v: UInt32 = 0
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &n, &d) == noErr else { return false }
+        a.mSelector = kAudioDevicePropertyMute; a.mScope = kAudioObjectPropertyScopeOutput; n = 4
+        return AudioObjectGetPropertyData(d, &a, 0, nil, &n, &v) == noErr && v != 0
     }
     /// Any app is using the speakers. Only asks macOS whether, not which or what.
     private static func busy() -> Bool {

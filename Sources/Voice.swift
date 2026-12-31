@@ -14,6 +14,8 @@ final class Voice {
     var goesOn: () -> Void = {}
     /// While Eve is busy, silence doesn't switch the mic off.
     var working: () -> Bool = { false }
+    /// Whether words are meant for eve. Only the voice of somebody talking to it says how loud the user is: a TV that goes on and on must not lower the bar until it gets through.
+    var owner: (String, String) -> Meant = { _, _ in .yes }
     private(set) var on = false
     /// Set just before `heard`: two versions with a different place in them, when it could be either. The first is what `heard` gets. Worth asking about.
     private(set) var doubt: (String, String)?
@@ -104,6 +106,7 @@ final class Voice {
     /// Seconds since the last loud moment.
     var hushed: Double { Date().timeIntervalSince(loud) }
     func breakNow() { again() }
+    var level0: Float { usual }
     #endif
     /// The user pressed the square: finish the sentence they just said, then switch off.
     func finish() { guard on, clock != nil, closing == nil else { stop(); return }; closing = Date() }
@@ -232,7 +235,7 @@ final class Voice {
             if ended { return }
         }
         // Somebody spoke and then waited, far quieter than the user was last time, and nobody else has been heard: that may be another person at this Mac. From now on they count.
-        if !spoke, usual > 0, cleanSince == nil, !Stage.on, lock.withLock({ !near.sure && near.others > 0.8 && near.calm > 0.9 }) { let least = lock.withLock { near.least }; usual = 0; anew = true; lock.withLock { near = Near(); near.least = least }; Log.add("somebody quieter"); return }
+        if !spoke, usual > 0, cleanSince == nil, !Stage.on, Date().timeIntervalSince(strangers) > 120, lock.withLock({ !near.sure && near.others > 0.8 && near.calm > 0.9 }) { let least = lock.withLock { near.least }; bar = usual; usual = 0; anew = true; lock.withLock { near = Near(); near.least = least }; Log.add("somebody quieter"); return }
         guard spoke else { return }; clear = theirs(t)
         if t.told, t.early?.mark != loud { t.told = false; goesOn() }
         let quick = instant(Voice.tidy(t.words)) || (t.early?.mark == loud && t.whisper.map(instant) == true)
@@ -283,8 +286,12 @@ final class Voice {
                 var g = await early?.value; if g == nil, !ears.there { g = await ears.hear(t.said, live: "") }; let w = Voice.tidy(g?.first ?? ""), two = !ears.there || !Voice.murmur(w) || (g?.all.filter { Ahead.same($0, w) }.count ?? 0) > 1; two && Voice.command(w) && !Voice.distant(t.top, usual: usual, w) ? hand(w, "") : nothing(); return
             }
             // If the user really has gone quieter, this soon lets them through again.
-            if Voice.distant(t.top, usual: usual, apple) { usual *= 0.9; lock.withLock { near.usual = usual }; nothing(); return }
-            usual = max(min(t.top, 0.3), usual * 0.8); lock.withLock { near.usual = usual; near.sure = true }; Voice.keep(usual, cleanSince != nil)
+            let whose = owner(apple, ""), forEve = whose == .yes
+            // They got their chance, and weren't talking to eve: back to how loud the user is, for a while.
+            if whose == .no, bar > 0, usual == 0 { usual = bar; bar = 0; strangers = Date(); lock.withLock { near.usual = usual }; Log.add("not the user") }
+            if forEve { bar = 0 }
+            if Voice.distant(t.top, usual: usual, apple) { if forEve { usual *= 0.9; lock.withLock { near.usual = usual } }; nothing(); return }
+            if forEve { usual = max(min(t.top, 0.3), usual * 0.8); lock.withLock { near.usual = usual; near.sure = true }; Voice.keep(usual, cleanSince != nil) }
             #if TESTING
             log("apple done")
             #endif
@@ -390,6 +397,8 @@ final class Voice {
     }
     /// Nothing the user said got through last time. They may have moved away or speak softly now, so the next time starts without knowing how loud they are.
     private var missed = false, anew = false
+    /// How loud the user was before somebody quieter got a chance, and when those turned out to be talking to somebody else.
+    private var bar: Float = 0, strangers = Date.distantPast
     private func take(_ raw: AVAudioPCMBuffer, _ conv: AVAudioConverter, _ fmt: AVAudioFormat, _ s: Int) {
         #if TESTING
         if ProcessInfo.processInfo.environment["JARVIS_OLDEARS"] != nil {        // how it was before, to compare

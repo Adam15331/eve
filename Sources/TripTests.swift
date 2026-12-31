@@ -34,7 +34,7 @@ enum TripTests {
     while True:
         o=back.pop(0) if back else get('user',60)
         if o in (None,'stop'): continue
-        t=[c['text'] for c in o['message']['content'] if c['type']=='text'][0]; t=t.split('[End of screen')[-1]; ask=t.split(']\n',1)[-1]; note('asked '+ask.replace('\n','|'))
+        t=[c['text'] for c in o['message']['content'] if c['type']=='text'][0]; t=''.join(l for l in t.splitlines(True) if not l.startswith('[What the microphone hears')); t=t.split('[End of screen')[-1]; ask=t.split(']\n',1)[-1]; note('asked '+ask.replace('\n','|'))
         def has(s): return s in ask
         late=1.0; said='Here is a long story about what I did.'; then='done'; steps=click('Door')
         if has('beta'): steps=click('Lamp')
