@@ -148,7 +148,7 @@ final class NotePanel {
     }
     func update() {
         if panel.keyed, !m.keyed { release() }; announce()
-        let now = m.question ?? m.card?.text ?? m.note ?? ""
+        let now = m.question ?? (m.touring && !m.busy ? nil : m.card?.text ?? m.note) ?? ""
         if now.isEmpty {
             _ = pet(nil); guard !shown.isEmpty else { return }
             if m.leaveNow { m.leaveNow = false; shown = ""; panel.orderOut(nil); return }

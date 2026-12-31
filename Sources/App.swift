@@ -27,6 +27,8 @@ final class Model: ObservableObject {
     /// Where Eve itself is already showing something.
     var home: () -> NSScreen? = { nil }, changed: () -> Void = {}
     @Published var needSignIn = false
+    /// Somebody new is being shown around: the microphone and the notes wait.
+    var touring = false
     @Published var signingIn = false
     /// The keyboard is on the question's Yes and No.
     @Published var keyed = false
@@ -776,7 +778,7 @@ final class Model: ObservableObject {
     func submit(_ s: String, other: String = "", spoken: Bool = false) {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !locked else { return }
         if !teach.watching, let two = Timers.split(t) { let s = Timers.shared.act(two.key); submit(two.rest, spoken: spoken); tools.receipt = s; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if self.note == nil { self.tell(s) } }; return }
-        setup.stepAside(); if teach.take(t, spoken: spoken) { brain.drop(); text = ""; quiet(); return }
+        if touring { MainActor.assumeIsolated { Tour.shared.leave() } }; setup.stepAside(); if teach.take(t, spoken: spoken) { brain.drop(); text = ""; quiet(); return }
         if Model.stops(t) || busy && Model.cancels(t) { let on = busy || tune != nil || question != nil || tools.back != nil; stop(); text = ""; quiet(); if !on { say("Nothing to stop") }; return }
         if Model.clears(t) { brain.drop(); clearNote(); clearMarks(); text = ""; quiet(); return }
         if Memory.wipes(t) { brain.drop(); Memory.shared.wipe(); Misheard.book.wipe(); ear.forget(); repeated = nil; text = ""; quiet(); tell(Model.wiped(Model.learned)); return }
@@ -940,6 +942,7 @@ final class Panel: NSPanel {
         #if !TESTING
         Strong.shared.prepare(); better(20)
         #endif
+        Tour.shared.begin(m, used: Setup.used, wake: { [weak self] in if self?.wanted == false { self?.show() } }, over: { [weak self] mic in guard let s = self else { return }; s.listen(); if mic { s.m.setup.ask() }; if s.m.needSignIn, s.m.note == nil, !s.m.busy { s.m.checkSignIn() } })        // turning eve off on the way takes the note about signing in with it
         // After an update Eve starts out of sight, with the microphone off.
         if !CommandLine.arguments.contains("--quiet"), !AtStart.now { show() }; Guard.shared.begin(shown: wanted); notes.update()
         // Old microphone permission is cleared before asking for the new one.
@@ -970,6 +973,7 @@ final class Panel: NSPanel {
             } } }
         }
         if let p = env["JARVIS_SETUPPIC"] { SetupTests.show(self, p) }
+        if let p = env["JARVIS_TOUR"] { TourTests.show(self, p) }
         if let f = env["JARVIS_NOTES"], let t = try? String(contentsOfFile: f, encoding: .utf8) {
             for (n, x) in t.components(separatedBy: "\n---\n").enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(n) * 1.5) {
                 if x.hasPrefix("?") { self.m.question = String(x.dropFirst()); self.m.changed() } else { self.m.question = nil; self.m.tell(x, button: x.hasPrefix("To click") ? .init(name: "Open Settings") {} : nil) }
@@ -1035,7 +1039,7 @@ w.sendEvent(e) } }
     /// After sleep or the lock screen Eve is off. Only opening the app turns it on, never the Mac waking up. If it was in the middle of a job, the bar stays to say that it stopped.
     private func sleepy() { m.voice.stop(); if wanted, !m.busy { hide() } }
     /// Every window of eve's that a click could land on: the bar, its note, the phone's code and the teaching bar. The pointer and the marks let clicks through, and so does the pet while eve works.
-    private var inWay: [NSWindow] { NSApp.windows.filter { ($0 is Panel || $0 is QuietPanel) && $0.isVisible && !$0.ignoresMouseEvents } }
+    private var inWay: [NSWindow] { NSApp.windows.filter { ($0 is Panel || $0 is QuietPanel || $0 is TourPanel) && $0.isVisible && !$0.ignoresMouseEvents } }
     private var aside: [NSWindow] = [], asking = "", beats = 0
     /// macOS has one of its own boxes up, and eve's note says to answer it.
     private var boxed: Bool { !asking.isEmpty || m.card?.text.hasPrefix("Press Allow") == true }
@@ -1045,6 +1049,7 @@ w.sendEvent(e) } }
     var ready = false
     /// Opening Eve is enough: it listens straight away.
     func listen() {
+        if wanted, m.touring, MainActor.assumeIsolated({ Tour.shared.opened() }) { return }
         if wanted { m.setup.open(ready) { [weak self] in self?.listen() } }
         #if TESTING
         if ProcessInfo.processInfo.environment["JARVIS_AUTO"] == nil { return }
@@ -1057,7 +1062,7 @@ w.sendEvent(e) } }
         panel.setFrameOrigin(.init(x: s.visibleFrame.midX - 220, y: s.visibleFrame.maxY - h - 2))
     }
     func hide() { Phone.shared.off()        // its sign is on the bar
-        MainActor.assumeIsolated { Keys.shared.stopChoosing() }; wanted = false; pet?.show(false); m.tools.screen.live.stop(); m.stop(); m.voice.stop(); m.clearMarks(); m.setup.close(); m.dismiss(); panel.orderOut(nil); if NSApp.isActive { Model.front(lastApp) } }
+        MainActor.assumeIsolated { Keys.shared.stopChoosing(); Tour.shared.closed() }; wanted = false; pet?.show(false); m.tools.screen.live.stop(); m.stop(); m.voice.stop(); m.clearMarks(); m.setup.close(); m.dismiss(); panel.orderOut(nil); if NSApp.isActive { Model.front(lastApp) } }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows f: Bool) -> Bool { show(); return false }
     /// Gets the strong listener, once, and tries again later if that didn't work.
     private func better(_ secs: Double) {

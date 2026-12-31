@@ -101,7 +101,7 @@ final class Setup {
     /// Runs this now, or once the permission steps are over.
     func after(_ go: @escaping () -> Void) { active ? waiting.append(go) : go() }
     /// The microphone goes on by itself only once it is allowed, and not in the middle of the steps.
-    var mayListen: Bool { off || (!active && Setup.now().mic == .on) }
+    var mayListen: Bool { off || (!active && !m.touring && Setup.now().mic == .on) }
 
     /// eve is on screen. `ready` is false for the first moment, while switches left by an older version are cleared.
     func open(_ ready: Bool, done: @escaping () -> Void) {
@@ -111,6 +111,16 @@ final class Setup {
         if guide.step != nil { return }; aside = m.busy
         settle(guide.open(g, Date()), g, tell: false)
         if guide.step != nil { Log.add("set-up shown") } else if g.mic != .on, !aside { m.say("Microphone is off") }
+    }
+    /// The walk is over and its last button was "Turn on microphone": that is the answer to the first card, so macOS asks straight away.
+    func ask() { if guide.step == .mic, !guide.pressed { press() } }
+    /// eve has been opened on this Mac before.
+    static var used: Bool {
+        #if TESTING
+        return ProcessInfo.processInfo.environment["JARVIS_TOUR"] == nil
+        #else
+        return Permissions.store.data(forKey: "setup") != nil
+        #endif
     }
     /// From the menu: everything that is missing, even what was skipped.
     func again() { guide.close(); guide.kept.skipped = []; guide.kept.seen = 0; let g = Setup.now(); if guide.due(g).isEmpty { m.say("All set") } else { settle(guide.open(g, Date(), all: true), g) } }

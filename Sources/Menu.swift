@@ -35,6 +35,7 @@ import SwiftUI
         line()
         add(Line("Better listening (\(Strong.size / 1_000_000) MB)", on: Strong.on) { listen(m) })
         line()
+        add(Line("How eve works…") { Tour.shared.again() })
         add(Line("Set up eve…") { m.setup.again() })
         add(Line("Allow control of the Mac…") { m.need(.control, again: false) })
         add(Line("Allow seeing the screen…") { m.need(.sight, again: false) })
