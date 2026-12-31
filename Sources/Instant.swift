@@ -3,7 +3,7 @@ import Foundation
 /// Sums, dates, times, units and counting letters, worked out on the Mac at once. Nothing here is guessed, and nothing needs Claude.
 enum Instant {
     static func answer(_ want: String) -> String? {
-        let t = plain(want); guard t.count < 120, t.contains(where: \.isNumber) || t.contains(#/^(?:what|how|when|spell|split|share|time|half|double|convert)\b/#) else { return nil }
+        let t = plain(want); guard t.count < 120, t.contains(where: \.isNumber) || t.contains(#/^(?:what|how|when|spell|split|share|time|half|double|convert)(?![a-z])/#) else { return nil }
         // "Add 5 and 6" may be meant for the document or the calculator that is open.
         if t.contains(#/^(?:add|take|subtract|multiply|divide|type|write|put|click|press|open|set)\b/#) { return nil }
         return clock(want) ?? span(want) ?? letters(want) ?? units(want) ?? sum(want) ?? share(want)
@@ -12,6 +12,7 @@ enum Instant {
     // MARK: Worked out, not guessed
     static func plain(_ s: String) -> String {
         var t = s.lowercased().replacing("’", with: "'").replacing(#/\s+/#, with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " .?!"))
+        t = t.replacingOccurrences(of: "per cent", with: "percent")
         // Speech and quick typing leave out the little marks.
         for (a, b) in [("whats", "what's"), ("whos", "who's"), ("wheres", "where's"), ("hows", "how's"), ("whens", "when's"), ("im", "i'm"), ("ive", "i've"), ("dont", "don't"), ("cant", "can't"), ("thats", "that's"), ("isnt", "isn't")] { t = t.replacingOccurrences(of: "\\b\(a)\\b", with: b, options: .regularExpression) }
         t = t.replacing(#/^(?:(?:hey|hi|ok|okay|so|and|um|uh|eve|please|quick question|do you know|can you|could you|tell me|work out|calculate|just)[, ]+)+/#, with: "")
@@ -158,6 +159,10 @@ enum Instant {
     static func cap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
     private static let zones = ["japan": "Asia/Tokyo", "india": "Asia/Kolkata", "mumbai": "Asia/Kolkata", "delhi": "Asia/Kolkata", "new delhi": "Asia/Kolkata", "bangalore": "Asia/Kolkata", "uk": "Europe/London", "the uk": "Europe/London", "england": "Europe/London", "scotland": "Europe/London", "britain": "Europe/London", "manchester": "Europe/London", "china": "Asia/Shanghai", "beijing": "Asia/Shanghai", "germany": "Europe/Berlin", "munich": "Europe/Berlin", "france": "Europe/Paris", "italy": "Europe/Rome", "milan": "Europe/Rome", "spain": "Europe/Madrid", "barcelona": "Europe/Madrid", "ireland": "Europe/Dublin", "greece": "Europe/Athens", "turkey": "Europe/Istanbul", "egypt": "Africa/Cairo", "pakistan": "Asia/Karachi", "south korea": "Asia/Seoul", "korea": "Asia/Seoul", "philippines": "Asia/Manila", "the philippines": "Asia/Manila", "uae": "Asia/Dubai", "the uae": "Asia/Dubai", "abu dhabi": "Asia/Dubai", "saudi arabia": "Asia/Riyadh", "new zealand": "Pacific/Auckland", "south africa": "Africa/Johannesburg", "cape town": "Africa/Johannesburg", "nigeria": "Africa/Lagos", "kenya": "Africa/Nairobi",
         "california": "America/Los_Angeles", "la": "America/Los_Angeles", "san francisco": "America/Los_Angeles", "seattle": "America/Los_Angeles", "las vegas": "America/Los_Angeles", "san diego": "America/Los_Angeles", "texas": "America/Chicago", "dallas": "America/Chicago", "houston": "America/Chicago", "austin": "America/Chicago", "florida": "America/New_York", "miami": "America/New_York", "boston": "America/New_York", "nyc": "America/New_York", "washington dc": "America/New_York", "atlanta": "America/New_York", "philadelphia": "America/New_York", "hawaii": "Pacific/Honolulu", "montreal": "America/Toronto", "rio": "America/Sao_Paulo", "rio de janeiro": "America/Sao_Paulo"]
+    /// "the uk" is written "the UK", and "new york" "New York".
+    static func named(_ s: String) -> String {
+        s.split(separator: " ").map { w in ["uk", "uae", "la", "nyc", "dc"].contains(w) ? w.uppercased() : ["the", "de", "of", "es"].contains(w) ? String(w) : cap(String(w)) }.joined(separator: " ")
+    }
     static func zone(_ s: String) -> TimeZone? {
         let k = s.trimmingCharacters(in: .whitespaces); if let z = zones[k] { return TimeZone(identifier: z) }
         return TimeZone.knownTimeZoneIdentifiers.first { $0.contains("/") && $0.split(separator: "/").last!.lowercased().replacingOccurrences(of: "_", with: " ") == k }.flatMap(TimeZone.init(identifier:))
@@ -186,7 +191,7 @@ enum Instant {
         if let m = t.wholeMatch(of: #/(?:what time is it|what(?:'s| is) the (?:current )?time|what time it is|time) (?:in|over in|for) ([a-z .]+)/#), let z = zone(String(m.1)) {
             f.timeZone = z; var o = c; o.timeZone = z; let there = o.dateComponents([.year, .month, .day], from: now), here = c.dateComponents([.year, .month, .day], from: now)
             let g = DateFormatter(); g.locale = Locale(identifier: "en_GB"); g.timeZone = z; g.dateFormat = "EEEE"
-            return "It's \(f.string(from: now))" + (there == here ? "" : " on \(g.string(from: now))") + " there."
+            return "In \(named(String(m.1))) it's \(f.string(from: now))" + (there == here ? "" : " on \(g.string(from: now))") + "."        // the place first, in case it was misheard
         }
         if t.wholeMatch(of: #/(?:what(?:'s| is) )?(?:the |today's |todays )?(?:date|day)(?: is it| today| is today| of the week)*|what (?:date|day) is it(?: today)?|what day of the week is it(?: today)?|what is today/#) != nil { return "It's \(day(now))." }
         if t.wholeMatch(of: #/what(?:'s the| is the|) (?:current )?year(?: is it| are we in)?/#) != nil { return "It's \(c.component(.year, from: now))." }

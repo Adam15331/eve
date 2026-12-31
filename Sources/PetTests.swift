@@ -10,6 +10,25 @@ enum PetTests {
         t("pet stays inside", s.allSatisfy { v.contains(CGRect(origin: $0, size: .init(width: PetHost.size, height: PetHost.size))) })
         func c(_ n: Int) -> CGPoint { .init(x: s[n].x + 59, y: s[n].y + 59) }
         t("pet dodges", (0..<3).allSatisfy { n in PetHost.dodge(n, mouse: c(n), spots: s).map { $0 != n } ?? false } && PetHost.dodge(0, mouse: .init(x: 700, y: 500), spots: s) == nil)
+        let home = CGRect(origin: s[0], size: .init(width: PetHost.size, height: PetHost.size))
+        t("a click on the pet is taken, and not while eve works", PetHost.takes(c(0), home, busy: false) && !PetHost.takes(c(0), home, busy: true) && !PetHost.takes(.init(x: home.minX + 3, y: home.maxY - 3), home, busy: false))
+        // A click as the mouse gives it, all the way through the pet's window; and one made by a program, which must not open anything.
+        MainActor.assumeIsolated {
+            _ = NSApplication.shared; let w = NSPanel(contentRect: .init(x: 0, y: 0, width: PetHost.size, height: PetHost.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false), box = NSView(frame: .init(x: 0, y: 0, width: PetHost.size, height: PetHost.size)), touch = PetTouch(frame: box.bounds), art = NSHostingView(rootView: PetView(s: PetState()))
+            art.frame = box.bounds; box.addSubview(art); box.addSubview(touch); w.contentView = box; var n = 0, moves = 0, drops = 0; touch.click = { n += 1 }; touch.moved = { _ in moves += 1 }; touch.dropped = { drops += 1 }
+            func click(_ pid: Int64) { for k in [CGEventType.leftMouseDown, .leftMouseUp] { let c = CGEvent(mouseEventSource: nil, mouseType: k, mouseCursorPosition: .zero, mouseButton: .left)!; c.setIntegerValueField(.eventSourceUnixProcessID, value: pid); if let e = NSEvent(cgEvent: c) { if k == .leftMouseDown { touch.mouseDown(with: e) } else { touch.mouseUp(with: e) } } } }
+            t("the pet's window gives its clicks to the pet", box.hitTest(.init(x: 59, y: 59)) === touch); click(0); t("a click opens the menu", n == 1 && drops == 0); click(4242); t("a click by a program doesn't", n == 1)
+        }
+        MainActor.assumeIsolated {
+            let was = PetHost.kind, m = Model(), x = EveMenu.make(m); defer { PetHost.kind = was }; var turned = 0; m.petTurned = { turned += 1 }
+            func sub(_ n: String) -> [NSMenuItem] { x.items.first { $0.title == n }?.submenu?.items.filter { !$0.isSeparatorItem } ?? [] }
+            func press(_ i: NSMenuItem?) { if let i, let a = i.action { NSApplication.shared.sendAction(a, to: i.target, from: i) } }
+            t("the menu has every pet, with a picture", sub("Pet").map(\.title) == PetHost.names + ["None"] && sub("Pet").dropLast().allSatisfy { $0.image != nil })
+            for n in PetHost.names.indices { press(sub("Pet")[n]); t("choosing \(PetHost.names[n])", PetHost.kind == n && turned == n + 1 && !EveMenu.onBar) }
+            press(sub("Pet").last); t("without a pet, the bar has the menu", !PetHost.on && EveMenu.onBar)
+            t("think with, both named", sub("Think with").map(\.title) == ["Claude", "ChatGPT (Codex)"] && sub("Think with").filter { $0.state == .on }.count == 1)
+            t("everything in the menu can be pressed", x.items.allSatisfy { $0.isSeparatorItem || $0.submenu != nil || ($0.action != nil && $0.target != nil && $0.isEnabled) })
+        }
         t("the pet talks beside its bubble", { let p = CGRect(origin: PetHost.perch(v), size: .init(width: PetHost.size, height: PetHost.size)), b = NotePanel.spot(.init(width: 300, height: 91), v, beside: true), c = NotePanel.spot(.init(width: 480, height: 300), v, beside: true); return v.contains(p) && v.contains(c) && b.minX == c.minX && b.maxY == c.maxY && b.minX + 22 > p.maxX - 12 && abs(b.maxY - 46 - p.midY) < 4 }())
         t("the mouth stops", PetHost.mouth("Done") < 1.2 && PetHost.mouth(String(repeating: "a ", count: 500)) == 6)
         t("the pet is there over full-screen apps", PetHost.places.contains(.fullScreenAuxiliary) && !PetHost.places.contains(.fullScreenNone) && PetHost.places.contains(.canJoinAllSpaces))

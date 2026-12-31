@@ -43,6 +43,8 @@ struct Near {
     static let late = 0.13, hang = 0.4
     /// Seconds of sound that was taken for somebody else.
     private(set) var others = 0.0
+    /// Seconds since that last was.
+    private(set) var calm = 0.0
     private var line: [(b: AVAudioPCMBuffer, v: Float, secs: Double)] = [], top: Float = 0, open = 0.0
     init(usual: Float = 0) { self.usual = usual }
     private func reaches(_ v: Float) -> Bool { let r = max(sure ? usual : usual * Near.near / Near.first, top); return v >= max(usual > 0 ? 0.004 : least, r / Near.near) }
@@ -50,7 +52,7 @@ struct Near {
     mutating func next() { top = 0 }
     /// Gives back the sound that is ready, and whether what has just come in is the user talking.
     mutating func take(_ b: AVAudioPCMBuffer, _ v: Float) -> (out: [AVAudioPCMBuffer], talking: Bool) {
-        let secs = Double(b.frameLength) / b.format.sampleRate; top = max(v, top * 0.998); let talking = reaches(v); if !talking, v > 0.008 { others += secs }
+        let secs = Double(b.frameLength) / b.format.sampleRate; top = max(v, top * 0.998); let talking = reaches(v); calm += secs; if !talking, v > 0.008 { others += secs; calm = 0 }
         line.append((b, v, secs)); open = talking ? Near.hang + Near.late : max(0, open - secs)
         var out: [AVAudioPCMBuffer] = [], held = line.reduce(0) { $0 + $1.secs }
         while let f = line.first, held - f.secs >= Near.late {

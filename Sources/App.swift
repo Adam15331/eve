@@ -87,7 +87,7 @@ final class Model: ObservableObject {
     func need(_ n: Need, again: Bool) {
         if again, needing == n, watch?.isValid == true { return }        // already showing what to do
         // Asked for once, ever. After that it is in the menu, and eve only says where.
-        if again, n == .control, !Screen.trusted, Permissions.asked(n) { tell("I can't click or type yet. Right-click my bar and choose Allow control of the Mac."); return }
+        if again, n == .control, !Screen.trusted, Permissions.asked(n) { tell("I can't click or type yet. Click my pet and choose Allow control of the Mac."); return }
         setup.stepAside(); let ask = alone; watch?.invalidate(); needing = n; Log.add("permission needed")
         let front = Screen.frontApp, back = front?.bundleIdentifier == "com.apple.systempreferences" || front == .current ? nil : front
         // macOS may close and reopen Eve itself, so the request is kept safe first.
@@ -162,7 +162,7 @@ final class Model: ObservableObject {
             // "Stop" works the moment it is said.
             if self.busy || self.tune != nil, Model.stops(p) { self.stop() }
         }
-        voice.instant = { self.teach.brisk($0) || !self.brain.taken && self.question == nil && Model.quick($0)?.whole == true }
+        voice.instant = { self.teach.brisk($0) || self.ear.brisk($0) || !self.brain.taken && self.question == nil && Model.quick($0)?.whole == true }
         voice.ready = { if !self.locked, self.question == nil, !Songs.lyrics($0, answering: self.askedBack, clear: self.voice.clear) { Songs.Early.begin($0, page: !self.busy && !self.brain.taken) } }; voice.song = { self.question == nil && Songs.named($0) }
         voice.nothing = { self.quiet() }
         voice.working = { self.busy }
@@ -182,6 +182,8 @@ final class Model: ObservableObject {
             }
             if Songs.lyrics(s, answering: self.askedBack, clear: self.voice.clear) { Log.add("ignored a song"); return }
             if !self.meant(s, other) { Log.add("not for eve"); return }
+            var s = s, other = other; if self.corrected(&s, &other) { return }        // "No, I said Bali"
+            if let d = self.voice.doubt, d.0 == s, self.unsure(d.0, d.1) { return }        // "Bali or Boston?"
             var all = s
             if let u = self.tune, s.split(separator: " ").count > 1, Songs.fit(s, u.words) == 1 { Log.add("same request again"); return }
             if self.busy {
@@ -193,7 +195,7 @@ final class Model: ObservableObject {
                 else if self.brain.taken, !self.brain.acted || self.tools.stopped { all = (self.last + " " + s).trimmingCharacters(in: .whitespaces) }
                 else if w.split(separator: " ").count < 3, Model.quick(s) == nil, !Voice.command(s), !w.hasPrefix("scroll"), !Model.commands(s), !Intent.refuses(s), !Memory.complains(s), !["no", "wait", "actually", "jarvis", "hey jarvis", "eve", "hey eve", "instead"].contains(where: { w.hasPrefix($0) }) { Log.add("ignored stray words"); return }     // stray words don't interrupt work
             }
-            self.submit(all, other: other, spoken: true)
+            self.ear.began(all, other); self.submit(all, other: other, spoken: true)
         }
         // Claude starts thinking while the sentence is still settling. Nothing may be touched until it is confirmed.
         voice.soon = { w, other in
@@ -204,10 +206,9 @@ final class Model: ObservableObject {
             if !self.meant(w, other) { return }
             if self.teach.takes(w) || self.teach.takes(other) || Songs.lyrics(w, answering: self.askedBack, clear: self.voice.clear) { return }
             guard Back.words(w) == nil, self.tools.back.map({ !$0.needed && !Model.followsOn(w, answering: self.askedBack) }) ?? true else { return }
-            guard !self.busy, !self.brain.busy, self.question == nil, !self.needSignIn, !self.locked, !Net.offline, self.watch?.isValid != true,
+            guard !self.ear.expects(w), !self.busy, !self.brain.busy, self.question == nil, !self.needSignIn, !self.locked, !Net.offline, self.watch?.isValid != true,
                   !Model.stops(w), !Model.clears(w), !Voice.command(w), Model.quick(w) == nil, Model.quick(other) == nil, Model.lead(w) == nil, Memory.shared.recall(w, front: Memory.front) == nil else { return }
-            self.tools.back = nil; Log.add("head start"); let two = other.isEmpty || other == w ? "" : " A second listener heard: \"\(other)\". Use both to work out what they meant."
-            self.brain.headStart(w, "\(w)\n[Spoken.\(two)]")
+            self.tools.back = nil; Log.add("head start"); self.brain.headStart(w, Brain.spoken(w, other))
         }
         voice.goesOn = { self.brain.drop() }
         voice.nothing = { self.brain.drop() }
@@ -219,6 +220,31 @@ final class Model: ObservableObject {
     }
     /// Stage mode: an order eve knows, its name, or the answer to its own question.
     private func meant(_ s: String, _ other: String = "") -> Bool { !Stage.on || askedBack || question != nil || Stage.meant(s, other, sure: Model.quick(s) != nil || Model.quick(other) != nil) }
+    // MARK: Misheard words
+    let ear = Misheard.Ear()
+    /// "No, I said Bali", or the answer to "Bali or Bari?". True if that was all; otherwise the words may have been put right, and go on as always.
+    private func corrected(_ s: inout String, _ other: inout String) -> Bool {
+        // With a second job going on, only the AI knows which one is meant.
+        guard question == nil, tools.back == nil, !busy || onItsOwn, !brain.acted || !busy else { return false }
+        let mine = ear.waiting
+        switch ear.hear(s, other, busy: busy, order: Model.quick(s) != nil || Model.commands(s)) {
+        case .go: if mine { askedBack = false; brain.news = String((brain.news + "[Just before this, eve asked which of two words was meant in a request it misheard\(note.map { ": \"" + $0.prefix(90) + "\"" } ?? ""). This may be the answer: then do the request before with it.]\n").suffix(900)) }
+        case .instead(let t): Log.add("misheard word put right"); s = t; other = ""; askedBack = false; clearNote()
+        case .ask(let q): wonder(q); return true
+        case .redo(let t, let why):
+            Log.add("corrected by voice"); let was = last; brain.drop(); if busy { stop() }; askedBack = false; half = false; tools.request = ""        // the wrong words lend the right ones nothing
+            // The wrong timer mustn't ring as well. Something may have been made with the wrong word. Only the AI can see that and put it right.
+            if !Misheard.unset(was, for: t), Misheard.leaves(t), Model.quick(t) == nil { tried = "\n" + why + "[If something was already made or named with the wrong word, change that one instead of making another. Delete nothing.]" }
+            if tried.isEmpty { brain.news = String((brain.news + why).suffix(900)) }
+            submit(t, spoken: true); return true
+        }
+        return false
+    }
+    /// Asks "Bali or Bari?" for the same request heard in two equally likely ways. False if it isn't one to ask about: then it goes on as always.
+    func unsure(_ a: String, _ b: String) -> Bool {
+        guard !Stage.on, !busy, question == nil, !locked, tools.back == nil, let q = ear.ask(a, b) else { return false }; wonder(q); return true
+    }
+    private func wonder(_ q: String) { Log.add("asked which word"); brain.drop(); tell(q, answer: true); askedBack = true }
     private func quiet() { talkOff?.invalidate(); talkOff = nil; hearing = false; tools.userTalking = false }
 
     /// Every request ends here if Claude finished. Nothing is ever met with plain silence.
@@ -642,7 +668,7 @@ final class Model: ObservableObject {
         #if TESTING
         return [URL(fileURLWithPath: ProcessInfo.processInfo.environment["JARVIS_MEMORY"] ?? NSTemporaryDirectory() + "eve-memory-\(getpid()).json"), URL(fileURLWithPath: NSTemporaryDirectory() + "eve-taught-\(getpid()).json")]
         #else
-        return [Brain.home.appendingPathComponent("memory.json"), Brain.home.appendingPathComponent("taught.json")]
+        return [Brain.home.appendingPathComponent("memory.json"), Brain.home.appendingPathComponent("taught.json"), Misheard.file]
         #endif
     }
     /// It is only gone if the files are: one that couldn't be deleted would be read again next time.
@@ -753,7 +779,7 @@ final class Model: ObservableObject {
         setup.stepAside(); if teach.take(t, spoken: spoken) { brain.drop(); text = ""; quiet(); return }
         if Model.stops(t) || busy && Model.cancels(t) { let on = busy || tune != nil || question != nil || tools.back != nil; stop(); text = ""; quiet(); if !on { say("Nothing to stop") }; return }
         if Model.clears(t) { brain.drop(); clearNote(); clearMarks(); text = ""; quiet(); return }
-        if Memory.wipes(t) { brain.drop(); Memory.shared.wipe(); repeated = nil; text = ""; quiet(); tell(Model.wiped(Model.learned)); return }
+        if Memory.wipes(t) { brain.drop(); Memory.shared.wipe(); Misheard.book.wipe(); ear.forget(); repeated = nil; text = ""; quiet(); tell(Model.wiped(Model.learned)); return }
         // Told it was wrong: that job is never repeated that way again.
         if let r = repeated, Date().timeIntervalSince(r.at) < 90, Memory.complains(t) { Memory.shared.forget(r.job); repeated = nil }
         if aside(t) { text = ""; quiet(); return }        // a job in the background goes on
@@ -776,10 +802,9 @@ final class Model: ObservableObject {
         let joined = !side.note.isEmpty || (half && gap < 20) || (working && !changed) || Model.followsOn(t, answering: askedBack)
         (tools.request, settled) = asks.hear(side.words, working: working || (half && gap < 20), joined: joined, answering: askedBack && Model.followsOn(t, answering: true), more: more, fresh: tools.request.isEmpty)
         half = false; askedBack = false; spokeAt = Date(); ticket += 1; retried = false; bySpeech = spoken; hint = nil; typedAsk = spoken ? nil : t
-        Model.forget(); text = ""; watch?.invalidate(); clearNote(); last = t; clearMarks(); decide(false); refocus(); if !spoken { quiet() }
+        Model.forget(); text = ""; watch?.invalidate(); clearNote(); last = t; clearMarks(); decide(false); refocus(); if !spoken { quiet(); ear.forget() }
         Log.add(spoken ? "asked by voice" : "asked by typing"); Pulse.start()
-        let two = other.isEmpty || other == t ? "" : " A second listener heard: \"\(other)\". Use both to work out what they meant."
-        sent = before + (spoken ? "\(t)\n[Spoken.\(two)]" : t) + (working && !waiting ? "\n[Said while you were still working on the request before. If this adds to it, finish both.]" : "")
+        sent = before + (spoken ? Brain.spoken(t, other, all: voice.versions) : t) + (working && !waiting ? "\n[Said while you were still working on the request before. If this adds to it, finish both.]" : "")
         sent += failed + side.note; learning = nil
         if let j = teach.wants(Back.words(t) ?? t, other) { if tools.back == nil, !brain.taken, !led, !cut { brain.drop(); follow(j.job, from: j.next, t); return }; sent += "\n" + Taught.told(j.job, from: j.next); if Intent(t).clear { tools.request += "\nask me first" } }
         if let quick { brain.drop(); now(quick, t); return }
@@ -793,7 +818,7 @@ final class Model: ObservableObject {
         // Only that it happened, never the words.
         if ["play", "music", "song", "spotify", "soundcloud"].contains(where: { t.lowercased().contains($0) }) { if brain.taken { Log.add("music went to the busy ai") } else { Log.add("music went to the ai") } } else if spoken { Log.add("no music word in it") }
         brain.unseen = single && failed.isEmpty && Model.unseen(t, front: Screen.frontApp?.bundleIdentifier ?? "")
-        guard !brain.taken, tools.back == nil, let a = Model.lead(t) else { if !brain.adopt(t) { brain.send(sent) } else { brain.unseen = false; Log.add("head start used") }; return }
+        guard !brain.taken, tools.back == nil, let a = Model.lead(t) else { if !brain.adopt(t, spoken ? Brain.others(t, other, all: voice.versions) : []) { brain.send(sent) } else { brain.unseen = false; Log.add("head start used") }; return }
         // The app starts opening now. If it is quick, Claude gets to see it straight away.
         let mine = ticket, words = sent + "\n[\(a) is already being opened. Do the rest, starting with open_app \(a), which waits until it is ready.]"
         brain.drop(); leading = true; busy = true; step = "Opening \(a)"; startPulse(); Log.add("opened early")
@@ -819,7 +844,7 @@ final class Model: ObservableObject {
     func dismiss() { Model.forget(); watch?.invalidate(); clearNote() }
     func stop() {
         if busy || tune != nil || question != nil || tools.back != nil { cutAt = Date() }
-        teach.halt(); tune?.off = true; tune = nil
+        teach.halt(); tune?.off = true; tune = nil; ear.hush()
         if let r = repeated, replaying || Date().timeIntervalSince(r.at) < 5 { Memory.shared.forget(r.job); repeated = nil }; if replaying { tools.halt(); endReplay(); Log.add("stop"); step = "Stopping"; say("Stopped") }; learning = nil
         tools.back = nil; leading = false; Model.forget(); last = ""; held = nil; tools.request = ""; settled = ""; half = false; askedBack = false; ticket += 1; stoppedAt = Date(); if watch?.isValid == true { watch?.invalidate(); clearNote() }
         decide(false); clearMarks(); if busy { Log.add("stop"); step = "Stopping"; say("Stopped") }; clearNote()
@@ -836,18 +861,12 @@ final class Panel: NSPanel {
     var typing = true
     override var canBecomeKey: Bool { typing }
     var isField: (NSPoint) -> Bool = { _ in true }
+    var menuNow: () -> NSMenu? = { nil }
     override func sendEvent(_ e: NSEvent) {
         if e.type == .leftMouseDown, !typing, isField(e.locationInWindow) { typing = true; makeKey() }
-        // The words have a copy-and-paste menu of their own, which hid eve's.
-        if e.type == .rightMouseDown || (e.type == .leftMouseDown && e.modifierFlags.contains(.control)), let v = contentView, let x = bar(v, e) { return NSMenu.popUpContextMenu(x, with: e, for: v) }
+        // Only with no pet to click. Anywhere on the bar: the words have a copy-and-paste menu of their own, which hid eve's.
+        if e.type == .rightMouseDown || (e.type == .leftMouseDown && e.modifierFlags.contains(.control)), let v = contentView, let x = menuNow() { return NSMenu.popUpContextMenu(x, with: e, for: v) }
         super.sendEvent(e)
-    }
-    /// Eve's menu for a right-click anywhere on the bar. The empty parts between its words and buttons have none of their own, so the rest of the bar is asked.
-    private func bar(_ v: NSView, _ e: NSEvent) -> NSMenu? {
-        if let m = v.menu(for: e) { return m }; let p = e.locationInWindow, top = frame.height - 28
-        guard (90...350).contains(p.x), abs(p.y - top) < 24 else { return nil }
-        for x in stride(from: CGFloat(110), through: 330, by: 10) { if let q = NSEvent.mouseEvent(with: .rightMouseDown, location: .init(x: x, y: top), modifierFlags: [], timestamp: e.timestamp, windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1), let m = v.menu(for: q) { return m } }
-        return nil
     }
 }
 
@@ -873,7 +892,7 @@ final class Panel: NSPanel {
         let v = ClickHost(rootView: Bar(m: m) { [weak self] in self?.hide() }); v.sizingOptions = [.intrinsicContentSize]
         panel = Panel(contentRect: .init(x: 0, y: 0, width: 440, height: 64), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.level = .statusBar; panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]; panel.isMovableByWindowBackground = true; panel.contentView = v
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]; panel.isMovableByWindowBackground = true; panel.contentView = v; panel.menuNow = { [weak self] in self.flatMap { d in MainActor.assumeIsolated { EveMenu.onBar ? EveMenu.make(d.m) : nil } } }
         v.postsFrameChangedNotifications = true
         ring = NSPanel(contentRect: .init(x: 0, y: 0, width: 64, height: 64), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         ring.isOpaque = false; ring.backgroundColor = .clear; ring.level = .statusBar; ring.ignoresMouseEvents = true; ring.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -918,6 +937,9 @@ final class Panel: NSPanel {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in if let s = self, s.wanted, !s.m.locked { s.m.tools.screen.live.start() } }
         Log.add("launch"); menu(); watch(); Roam.shared.begin(); Awake.shared.begin { [weak self] in self?.wanted == true }
         Updater.shared.begin(m, isOpen: { [weak self] in self?.wanted == true })
+        #if !TESTING
+        Strong.shared.prepare(); better(20)
+        #endif
         // After an update Eve starts out of sight, with the microphone off.
         if !CommandLine.arguments.contains("--quiet"), !AtStart.now { show() }; Guard.shared.begin(shown: wanted); notes.update()
         // Old microphone permission is cleared before asking for the new one.
@@ -1012,7 +1034,7 @@ w.sendEvent(e) } }
     var lastApp = "", ducked = false
     /// After sleep or the lock screen Eve is off. Only opening the app turns it on, never the Mac waking up. If it was in the middle of a job, the bar stays to say that it stopped.
     private func sleepy() { m.voice.stop(); if wanted, !m.busy { hide() } }
-    /// Every window of eve's that a click could land on: the bar, its note, the phone's code and the teaching bar. The dragon, the pointer and the marks let clicks through.
+    /// Every window of eve's that a click could land on: the bar, its note, the phone's code and the teaching bar. The pointer and the marks let clicks through, and so does the pet while eve works.
     private var inWay: [NSWindow] { NSApp.windows.filter { ($0 is Panel || $0 is QuietPanel) && $0.isVisible && !$0.ignoresMouseEvents } }
     private var aside: [NSWindow] = [], asking = "", beats = 0
     /// macOS has one of its own boxes up, and eve's note says to answer it.
@@ -1037,6 +1059,17 @@ w.sendEvent(e) } }
     func hide() { Phone.shared.off()        // its sign is on the bar
         MainActor.assumeIsolated { Keys.shared.stopChoosing() }; wanted = false; pet?.show(false); m.tools.screen.live.stop(); m.stop(); m.voice.stop(); m.clearMarks(); m.setup.close(); m.dismiss(); panel.orderOut(nil); if NSApp.isActive { Model.front(lastApp) } }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows f: Bool) -> Bool { show(); return false }
+    /// Gets the strong listener, once, and tries again later if that didn't work.
+    private func better(_ secs: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + secs) { [weak self] in
+            if !Stage.on, !Strong.shared.there { Strong.shared.get(began: { DispatchQueue.main.async { self?.fetching() } }, done: { ok in if ok { DispatchQueue.main.async { if self?.m.voice.on == true { Strong.shared.warm() } } } }) }
+            self?.better(Strong.shared.there ? 1800 : min(86_400, max(1800, secs * 2)))
+        }
+    }
+    private func fetching() {
+        guard !Stage.on, wanted, !m.busy, m.note == nil, m.question == nil else { return }
+        m.tell("I'm getting a better listener, so I hear you better.", detail: "It's \(Strong.size / 1_000_000) MB, once, and it stays on this Mac. To stop it, click my pet and choose Better listening.")
+    }
     func applicationWillTerminate(_ n: Notification) { Guard.shared.bye(); m.login?.terminate(); m.voice.stop(); m.voice.ears.close(); m.brain.reset() }
     /// Eve's own black pointer glides to where it is about to click, then fades. It never holds up the click.
     func flash(_ p: CGPoint) {

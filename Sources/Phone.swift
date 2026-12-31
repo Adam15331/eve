@@ -184,11 +184,6 @@ struct PhoneSign: View {
             .foregroundStyle(.black).padding(.horizontal, 10).frame(height: 22).background(Capsule().fill(.orange)).accessibilityElement(children: .combine) }
     }
 }
-struct PhoneMenu: View {
-    let m: Model; @ObservedObject var p = Phone.shared
-    var body: some View { Button(p.on ? "Turn off phone" : "Use from my phone") { p.choose(m) } }
-}
-
 /// Never takes the keyboard, so nothing can be answered with Return.
 final class PhoneWindow {
     private let panel: QuietPanel, host: NSHostingView<PhoneCard>

@@ -125,7 +125,7 @@ final class Tools {
 
     static func text(_ s: String, error: Bool = false) -> [String: Any] { ["content": [["type": "text", "text": s]], "isError": error] }
 
-    static let blind = "Screen access is off, and the user has been asked once already. Never ask for it again. Do the job with read_screen and the other tools. Only if it truly can't be done without a picture, say in one short line that it needs screen access, which is under Allow seeing the screen when they right-click eve's bar."
+    static let blind = "Screen access is off, and the user has been asked once already. Never ask for it again. Do the job with read_screen and the other tools. Only if it truly can't be done without a picture, say in one short line that it needs screen access, which is under Allow seeing the screen when they click eve's pet."
     static let wait = "A Mac permission is off. eve is already showing the user what to do and will repeat this request once it is on. Try nothing else. Reply only: ok"
     /// "Open Chrome", "can you open my downloads please": done once it is open, so it is no reason to ask for a permission.
     static func onlyOpens(_ s: String) -> Bool {

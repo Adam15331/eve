@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Eve's pet: a small ball with eyes that shows what Eve is up to. It can't be clicked, gets out of the mouse's way, and sleeps when nothing happens.
+/// Eve's pet: a small ball with eyes that shows what Eve is up to. A click on it opens Eve's menu, and it can be dragged to another corner. While Eve works it lets clicks through and gets out of the mouse's way. It sleeps when nothing happens.
 enum Mood: String, CaseIterable { case awake, listening, thinking, working, asking, happy, asleep
     /// What it should look like, from what Eve is doing.
     static func now(busy: Bool, acting: Bool, hearing: Bool, question: Bool, sinceDone: Double, sinceStir: Double) -> Mood {
@@ -54,7 +54,11 @@ final class PetHost {
         panel = NSPanel(contentRect: .init(x: 0, y: 0, width: PetHost.size, height: PetHost.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.level = .floating; panel.hidesOnDeactivate = false; panel.ignoresMouseEvents = true
         // Over full-screen apps too, like eve's bar. Full-screen games are left alone: see `live`.
-        panel.collectionBehavior = PetHost.places; panel.contentView = NSHostingView(rootView: PetView(s: state))
+        panel.collectionBehavior = PetHost.places; let art = NSHostingView(rootView: PetView(s: state)), box = NSView(frame: .init(x: 0, y: 0, width: PetHost.size, height: PetHost.size)), touch = PetTouch(frame: box.bounds)
+        art.frame = box.bounds; box.addSubview(art); box.addSubview(touch); panel.contentView = box
+        touch.click = { [weak self] in self?.menu() }
+        touch.moved = { [weak self] d in guard let s = self else { return }; s.held = true; s.stir = Date(); let o = s.panel.frame.origin; s.panel.setFrameOrigin(.init(x: o.x + d.x, y: o.y + d.y)) }
+        touch.dropped = { [weak self] in self?.drop() }
     }
     /// Shown while Eve is open.
     func show(_ up: Bool) {
@@ -62,6 +66,15 @@ final class PetHost {
         if state.kind != PetHost.kind { state.kind = PetHost.kind; done = Date() }        // a new pet says hello
         guard timer == nil else { return }; speaking = false; state.talks = false; stir = Date(); corner = 0; away = false; lookedAt = .distantPast; if let s = screen { panel.setFrameOrigin(PetHost.spots(s.visibleFrame)[0]) }; panel.orderFrontRegardless()
         let t = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in self?.live() }; t.tolerance = 0.05; RunLoop.main.add(t, forMode: .common); timer = t
+    }
+    /// Whether a click lands on the pet. Not while Eve works: she may be about to click what is behind it. Only its body counts, not the empty corners of its window.
+    static func takes(_ mouse: CGPoint, _ f: CGRect, busy: Bool) -> Bool { !busy && hypot(mouse.x - f.midX, mouse.y - (f.midY - 4)) < 46 }
+    private var held = false
+    private func menu() { stir = Date(); done = Date(); MainActor.assumeIsolated { EveMenu.open(m) } }        // it hops when it's clicked
+    /// Let go after a drag: it settles in the nearest of its places.
+    private func drop() {
+        held = false; guard let s = screen else { return }; let spots = PetHost.spots(s.visibleFrame), o = panel.frame.origin
+        corner = spots.indices.min { hypot(spots[$0].x - o.x, spots[$0].y - o.y) < hypot(spots[$1].x - o.x, spots[$1].y - o.y) } ?? 0; fly(spots[corner], 0.3)
     }
     /// Eve is about to click here: the pet looks at it.
     func look(at p: CGPoint) { target = (p, Date()) }
@@ -99,12 +112,14 @@ final class PetHost {
         let dark = m.locked || !panel.occlusionState.contains(.visible); if dark != state.still { state.still = dark }; if dark { return }
         guard let s = screen else { return }; let now = Date(), mouse = NSEvent.mouseLocation, spots = PetHost.spots(s.visibleFrame), busy = m.busy
         if was, !busy, m.question == nil { done = now }; was = busy; if busy || m.hearing || m.question != nil { stir = now }
+        let hands = busy || m.tools.back != nil, off = !held && !PetHost.takes(mouse, panel.frame, busy: hands); if panel.ignoresMouseEvents != off { panel.ignoresMouseEvents = off }
+        if !off { stir = now }; if held { return }
         let mood = Mood.now(busy: busy, acting: target.map { now.timeIntervalSince($0.when) < 1.5 } ?? false, hearing: m.hearing, question: m.question != nil, sinceDone: now.timeIntervalSince(done), sinceStir: now.timeIntervalSince(stir))
         if mood != state.mood { state.mood = mood }
         if state.talks, now > mouthOff { state.talks = false }
         if speaking { let p = PetHost.perch(s.visibleFrame); if now.timeIntervalSince(moved) > 0.7, hypot(panel.frame.minX - p.x, panel.frame.minY - p.y) > 2 { fly(p, 0.32) } }
         else if now.timeIntervalSince(moved) > 0.7, now.timeIntervalSince(quietAt) > 0.6 {
-            if let n = PetHost.dodge(corner, mouse: mouse, spots: spots) { corner = n; fly(spots[n], 0.45) }
+            if hands, let n = PetHost.dodge(corner, mouse: mouse, spots: spots) { corner = n; fly(spots[n], 0.45) }
             else if hypot(panel.frame.minX - spots[corner].x, panel.frame.minY - spots[corner].y) > 2 { fly(spots[corner], 0.45) }        // back from talking, or the Dock or the screen changed
         }
         guard mood != .asleep else { return }

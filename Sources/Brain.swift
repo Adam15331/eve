@@ -38,7 +38,7 @@ final class Brain {
     private var proc: Process?, pen: Pen?, buffer = Data()
     private var chain: Task<Void, Never>?
     /// A head start: what the user has probably said, sent before the sentence is confirmed. Its events wait here, and its actions wait in Tools.
-    private var guess: String?, kept: [Event] = [], shown = false, dropped = false
+    private var told = "", guess: String?, kept: [Event] = [], shown = false, dropped = false
     /// Working on something the user really asked for.
     var taken: Bool { busy && guess == nil }
     private func emit(_ e: Event) {
@@ -49,13 +49,14 @@ final class Brain {
     }
     func headStart(_ words: String, _ text: String) {
         guard !busy, guess == nil else { return }
-        guess = words; kept = []; tools.hold = true; let was = news; send(text); if guess != nil { news = was }        // still needed if this is dropped
+        guess = words; told = text; kept = []; tools.hold = true; let was = news; send(text); if guess != nil { news = was }        // still needed if this is dropped
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in if self?.guess == words { self?.drop() } }
     }
     /// The sentence turned out as expected: everything held back goes ahead.
-    func adopt(_ words: String) -> Bool {
+    /// `others`: how else it was heard by now. A new name in there, which the head start never saw, is worth starting again for.
+    func adopt(_ words: String, _ others: [String] = []) -> Bool {
         guard let g = guess else { return false }
-        guard Ahead.same(g, words), !tools.stopped else { drop(); return false }
+        guard Ahead.same(g, words), !tools.stopped, !Brain.versions(words, others).contains(where: { Brain.adds($0, to: told) }) else { drop(); return false }
         let k = kept; guess = nil; kept = []; news = ""; tools.hold = false; for e in k { emit(e) }; return true
     }
     func drop() {
@@ -141,6 +142,39 @@ final class Brain {
         return o
     }
 
+    // MARK: What was heard
+    /// The other ways a sentence was heard, best first: only those that really differ, at most four with the sentence itself.
+    static func versions(_ t: String, _ others: [String]) -> [String] {
+        var l: [String] = [], size = 0
+        for o in others {
+            let v = o.map { "\"“”[]\n".contains($0) ? " " : String($0) }.joined().split(separator: " ").joined(separator: " ")
+            guard v.contains(where: { $0.isLetter || $0.isNumber }), !Ahead.same(t, v), !l.contains(where: { Ahead.same($0, v) }) else { continue }
+            if ends(t, v) { continue }
+            size += v.count; if !l.isEmpty, size > 400 { continue }        // a long story isn't sent four times
+            l.append(v); if l.count == 3 { break }
+        }
+        return l
+    }
+    /// Words said after a breath are joined to those before, but were heard by themselves.
+    private static func ends(_ t: String, _ v: String) -> Bool {
+        let a = t.split(separator: " "), b = v.split(separator: " "); func bare(_ w: Substring?) -> String { (w ?? "").lowercased().filter { $0.isLetter || $0.isNumber } }
+        return !b.isEmpty && b.count <= a.count && bare(a.last) == bare(b.last) && Ahead.same(a.suffix(b.count).joined(separator: " "), v)
+    }
+    /// The same from what the listeners gave. `all`: everything heard for the last sentence, with the version that was chosen. If that isn't in these words, `all` is about something else.
+    static func others(_ t: String, _ other: String, all: [String]) -> [String] { versions(t, [other] + (all.contains { ends(t, $0) } ? all : [])) }
+    /// Spoken words as the AI gets them.
+    static func spoken(_ t: String, _ other: String = "", all: [String] = []) -> String {
+        let l = others(t, other, all: all)
+        return t + "\n[Spoken." + (l.isEmpty ? "" : " Also heard: " + l.map { "\"\($0)\"" }.joined(separator: ", ")) + "]"
+    }
+    private static let small = Set("the an to of in on at for and is it its me my you um uh please hey eve".split(separator: " ").map(String.init))
+    /// Whether a version has a word that matters and that wasn't in what was sent.
+    static func adds(_ v: String, to sent: String) -> Bool {
+        func words(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+        let had = words(sent), new = words(v); if had.joined().contains(new.joined()) { return false }
+        return new.contains { w in !had.contains(w) && !small.contains(w) && (w.count > 1 || w.contains(where: \.isNumber)) }
+    }
+
     static let prompt = """
     You are eve, always written in lowercase. You control this user's Mac for them. They type or speak in a small bar at the top of the screen, and they don't want to read. You have only the tools you are given: no shell and no file contents.
 
@@ -168,7 +202,9 @@ final class Brain {
     - Get the user into a game, then leave the playing to them unless they ask you to play. If they ask, play as well as you can. For an online game where bots get accounts banned, first ask once: "That can get you banned. Go on?"
 
     Speech
-    - Speech may be misheard, so go by what they most likely meant: "geometry dish" is Geometry Dash, "hey Steve" is "Hey Eve". They often say Eve (your name), Geometry Dash, Roblox, Roblox Studio, Minecraft, Steam, YouTube, TikTok, Claude, Blender, WhatsApp and Discord. Greet back a greeting.
+    - [Spoken] words come from speech recognition, which often gets names and accents wrong. "Also heard" gives other tries at the same words; any or none may be right. Take what makes sense for the request and the screen: weather in "Boston", also heard "Bally" and "Bali", is Bali. "Geometry dish" is Geometry Dash, "hey Steve" is "Hey Eve".
+    - If they differ on what or who to send, delete or buy, or on anything final, never guess: ask "Sam or Dan?"
+    - They often say Eve (your name), Geometry Dash, Roblox, Roblox Studio, Minecraft, Steam, YouTube, TikTok, Claude, Blender, WhatsApp and Discord. Greet back a greeting.
     - If [Spoken] words stop in the middle ("can you just"), do nothing and reply only: ok. The rest comes next; treat both as one request.
     - The microphone also picks up the TV and other people. If [Spoken] words are clearly not meant for you (a news line, a song, a chat with someone else), do nothing and reply only: ok. If it could be a request, treat it as one.
 
@@ -195,6 +231,7 @@ final class Brain {
 
     Replying
     - After doing something, your whole reply is: ok. Not what you did, chose or saw.
+    - Start an answer about a place (weather, time, facts) with its name: "Bali: 31° and sunny."
     - Use words only for the answer to a question, a failure, or a sign-in: one plain sentence under 12 words. If they gave a number and it fell short, say so: "Joined 3 of 5. Two need invites." Give more only if they ask for detail. No reasons, alternatives, offers, markdown, file paths or tool names.
     """
 
@@ -258,8 +295,12 @@ final class Brain {
     /// Things Eve did by itself, for Claude to know about next time.
     var news = ""
     /// `again` marks a retry by the app, so the two never add up to a string of retries.
+    #if TESTING
+    static var sent: [String] = []        // every request, as it is handed to the AI
+    #endif
     func send(_ text: String, again: Bool = false, after done: Bool = false, carry: Bool = false) {
         #if TESTING
+        Brain.sent.append(text)
         log("sent")
         #endif
         idle?.invalidate()

@@ -141,7 +141,7 @@ final class Setup {
     private func finished() {
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 3 - Date().timeIntervalSince(born))) { [weak self] in
             guard let self, !self.active else { return }
-            if !self.m.needSignIn, self.m.note == nil, self.m.question == nil, !self.m.busy { self.m.tell("All set! Try \(Setup.now().mic == .on ? "saying" : "typing"): open my downloads", detail: "\(MainActor.assumeIsolated { Keys.shared.words }) to turn me on or off. Right-click my bar for everything else.") }
+            if !self.m.needSignIn, self.m.note == nil, self.m.question == nil, !self.m.busy { self.m.tell("All set! Try \(Setup.now().mic == .on ? "saying" : "typing"): open my downloads", detail: "\(MainActor.assumeIsolated { Keys.shared.words }) to turn me on or off. Click my pet for everything else.") }
             self.done()
         }
     }
