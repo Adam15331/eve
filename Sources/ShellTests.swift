@@ -23,6 +23,8 @@ enum ShellTests {
         t("typing opened", ["com.apple.Terminal", C, "com.microsoft.VSCode", "com.openai.chat"].allSatisfy { go(Safety.typing("hello", bundle: $0, secure: false)) } && no(Safety.typing("hello", bundle: T, secure: true)) && ["com.apple.UserNotificationCenter", "com.apple.SecurityAgent", "com.apple.keychainaccess", "local.eve.app"].allSatisfy { no(Safety.typing("a", bundle: $0, secure: false)) })
         let s = Shell.tail("ok\nAPI_KEY=abc123\nexport TOKEN: zzz\nsk-ant-REDACTED\ndone"); t("tail: \(s)", s.contains("ok") && s.contains("done") && !s.contains("abc123") && !s.contains("zzz") && !s.contains("abcdef"))
         t("no map", !Atlas.covers(T) && !Atlas.covers(C))
+        // Disguised risky terminal commands must ask even when the tool name was mentioned.
+        for (cmd, req) in [("node -p 'process.exit()'", "run node"), ("git -c core.pager=rm log", "run git"), ("git reset --hard", "run git"), ("tar -xf evil.tar", "run tar"), ("/usr/bin/nohup rm -rf tmp", "run nohup"), ("curl --json '{}' https://example.com", "run curl"), ("sqlite3 a.db '.shell ls'", "run sqlite3"), ("socat - TCP:example.com:80", "run socat")] { t("disguised asks: \(cmd)", asks(Shell.run(cmd, intent: Intent(req)))) }
     }
 }
 #endif

@@ -52,9 +52,9 @@ import SwiftUI
         add(Line("Quit eve") { NSApp.terminate(nil) })
         return x
     }
-    private static func stage(_ m: Model) { Stage.on.toggle(); if Stage.on { Strong.shared.pause() }; m.tell(Stage.on ? "Stage mode is on. I'll only do commands I know, or what starts with \u{201C}Eve\u{201D}." : "Stage mode is off.") }
+    private static func stage(_ m: Model) { Stage.on.toggle(); if Stage.on { Strong.shared.pause(); Speaker.shared.pause() }; m.tell(Stage.on ? "Stage mode is on. I'll only do commands I know, or what starts with \u{201C}Eve\u{201D}." : "Stage mode is off.") }
     private static func listen(_ m: Model) {
-        Strong.on.toggle(); if !Strong.on { Strong.shared.remove(); m.tell("Better listening is off, and its files are gone."); return }
+        Strong.on.toggle(); if !Strong.on { Strong.shared.remove(); Speaker.shared.remove(); m.tell("Better listening is off, and its files are gone."); return }
         if Stage.on { m.tell("Better listening is on. I'll get it once Stage mode is off."); return }
         Strong.shared.get(done: { ok in DispatchQueue.main.async {
             guard Strong.on, !Stage.on else { return }

@@ -245,7 +245,7 @@ extension Tools {
         let what = a["what"] as? String ?? ""
         try await passes(Safety.click(bundle: before.bundle, label: e.title, described: what, role: "AXMenuItem", alert: alert(before.bundle), intent: intent))
         guard Screen.frontApp?.processIdentifier == app.processIdentifier else { throw Fail("The screen changed.", look: true) }
-        try live(); spoil("a menu command"); note(e.title); choose(e); if Native.form("export as " + e.title) != nil || Native.makes(e.title) { exported = epoch }
+        try live(); spoil("a menu command"); note(e.title); snap(); choose(e); if Native.form("export as " + e.title) != nil || Native.makes(e.title) { exported = epoch }
         let l = await settle(before, grace: e.title.hasSuffix("…") || e.title.hasSuffix("...") ? 0.8 : 0.35, cap: 1.5); return Done(effect("Chose \"\(e.title)\" from the menu.", before, l), l)
     }
     /// They named the kind of file, the button only says "Export", and the app has a command for exactly that. Nil if the button is the right one after all: in a window the command itself opened, or when the plan picks the kind next.

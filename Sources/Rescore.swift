@@ -123,7 +123,12 @@ enum Rescore {
     // MARK: Does it make sense?
     /// Kinds of request, one a line. APP: an app, site or folder. NAME: a person or place. NUM: a number. ANY: anything. WHEN: a day or time. A line with ~ says little by itself.
     private static let table = #"""
-    (?:open|launch|start|switch to|go to|bring up|show me|close|quit|hide|exit)(?: up)?(?: my| the)? APP(?: and(?: my| the)? APP)?(?: app)?
+    (?:open|launch|start|play|switch to|go to|bring up|show me|close|quit|hide|exit)(?: up| a game of)?(?: my| the)? APP(?: and(?: my| the)? APP)?(?: app)?
+    scroll (?:up|down|left|right)(?: a bit| a little| more| a lot)?
+    go (?:back|forward)(?: a page| one page)?
+    (?:new|open a new|close|next|previous|reopen)(?: the| this| a)? (?:tab|window)
+    (?:zoom (?:in|out)|reset zoom|page (?:up|down)|refresh(?: the page)?|reload(?: the page)?)
+    (?:mute|unmute|pause|resume|undo|redo|copy|save|minimize)(?: it| that| this| the volume| the sound)?
     (?:open|show|show me|go to|find)(?: my| the)? APP folder
     ~(?:open|show|show me|find|read|read me|check)(?: my| the| all my) (?:last |latest |new |unread )?(?:notes?|e?mails?|messages?|files?|documents?|photos?|pictures?|homework|reminders?)(?: (?:about|from|called|named|with|for) NAME)?
     (?:make|create|start|open|add)(?: me)?(?: a| an| another)? (?:new )?(?:folder|note|document|file|tab|window|event|reminder|spreadsheet|presentation|playlist|list)(?: (?:called|named|about|for|in|on) ANY)?

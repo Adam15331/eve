@@ -273,7 +273,7 @@ final class Tools {
                 if let now = Screen.frontApp, now.processIdentifier != l.pid { throw await stop("\(now.localizedName ?? "Another app") is now in front.") }
                 if surprise, ["type", "key"].contains(kind), !((kind == "type" || (s["keys"] as? String)?.lowercased().replacingOccurrences(of: " ", with: "") == "cmd+a") && lacks == nil && Mend.form(l, was: ahead, clicked: hit, intent: intent)) { throw await stop("a dialog opened.") }
             }
-            proof.next(s, last)
+            proof.next(s, last); shot = nil
             do {
                 let next = feed.kind(n + 1) ?? (live == nil ? "" : "type")        // not known yet: be ready for typing
                 let was = last?.dialog ?? (["type", "key"].contains(next) && !opens && Screen.trusted ? screen.before().dialog : true)
@@ -326,6 +326,10 @@ final class Tools {
         #if TESTING
         if done.plain == 0 { log("not plain: \(proof.why)") }
         #endif
+        // The last step changed nothing, the screen is as before the job, and the picture agrees: asking Claude again would only cost seconds.
+        let noSkips = skips == 0 && lacks == nil && !surprise
+        let stuck = done.plain == 0 && noSkips && feed.closes(n - 1) && proof.why == "nothing changed" && proof.nowhere && samePicture
+        if stuck { done.plain = n; receipt = "Nothing changed."; Log.add("nothing changed, stopped") }
         if done.plain == 0, feed.closes(n - 1) { let w = proof.why        // the kind of reason only, never what the screen says
             if skips > 0 { Log.add("not sure: a step was left out") } else if lacks != nil || w.hasPrefix("a step") { Log.add("not sure: a step may have missed") } else if surprise { Log.add("not sure: a dialog came up") }
             else if w.hasPrefix("trouble") { Log.add("not sure: trouble") } else if w.hasPrefix("more") { Log.add("not sure: more to do") } else if w.hasPrefix("not pressed") { Log.add("not sure: not pressed") } else if w.hasPrefix("nothing") { Log.add("not sure: nothing changed") } else if w == "a picture" { Log.add("not sure: a picture") } else { Log.add("not sure: not at rest") } }
@@ -421,6 +425,14 @@ final class Tools {
     /// What Eve has typed since the last Return, and in which app.
     var written = "", writtenIn = ""
     private var played: (request: Int, mark: String) = (-1, "")
+    /// The picture just before the last action, if the screen was still then. Nil if there is none to compare.
+    private var shot: (print: Screen.Print, calm: Bool)?
+    func snap() { shot = nil; guard Back.here == nil, Screen.sight, let p = screen.imprint() else { return }; shot = (p, calm) }
+    /// The picture is the same as before the last action, and was still before it: nothing at all happened.
+    private var samePicture: Bool {
+        guard Back.here == nil, let s = shot, s.calm, Screen.sight, let now = screen.imprint() else { return false }
+        return Screen.same(s.print, now)
+    }
     /// The request in which a menu command that makes a file was chosen. The "Export" button that shows up after it belongs to that.
     var exported = -1
     /// Buttons that act on the spot and often show nothing that can be read.
@@ -439,7 +451,7 @@ final class Tools {
             var absent = false; if case .none = Match.find(b, before.items) { absent = true }; known = (b, absent); return absent
         }
         let field = on.map { Safety.textual.contains($0.role) } ?? false
-        var p = Screen.Pace(brisk: brisk, calm: calm); if leads { p.idle = 1.1 }
+        var p = Screen.Pace(brisk: brisk, calm: calm); if leads { p.idle = 1.0 }
         p.spot = { l in
             if brisk() { if let b = hint.button, case .one(let i) = Match.find(b, l.items), i.enabled { return i.frame }; return nil }
             return field ? l.items.first { $0.id == on?.id && $0.focused }?.frame : nil        // a text box only has to get the keyboard
@@ -508,7 +520,7 @@ final class Tools {
                     throw none()
                 }
             }
-            try live(); try? await Task.sleep(nanoseconds: 100_000_000)
+            try live(); try? await Task.sleep(nanoseconds: 40_000_000)
         }
     }
     /// "Results for road trip" is only the title over the results, not the thing itself.
@@ -555,8 +567,8 @@ final class Tools {
         #if TESTING
         if let f = screen.fakeDo {        // a pretend screen takes the typing, keys and pages, so nothing reaches the real Mac
             let before = screen.before()
-            if let s = try await MainActor.run(body: { try name == "type_text" ? nil : f(name, a) }) { note(s); let enters = name == "press_key" && Tools.enters((a["keys"] as? String ?? "").lowercased(), []); return Done(s, await settle(before, grace: name == "open_url" ? 1.5 : enters ? 1.4 : 0.35, cap: name == "open_url" ? 5 : 1.5, hint, leads: enters || name == "open_url")) }
-            if name == "type_text", let s = try f(name, a) { note(s); return Done(s, await settle(before, grace: 0.25, cap: 0.8)) }
+            if let s = try await MainActor.run(body: { try name == "type_text" ? nil : f(name, a) }) { note(s); let enters = name == "press_key" && Tools.enters((a["keys"] as? String ?? "").lowercased(), []); return Done(s, await settle(before, grace: name == "open_url" ? 1.2 : enters ? 1.1 : 0.25, cap: name == "open_url" ? 5 : 1.5, hint, leads: enters || name == "open_url")) }
+            if name == "type_text", let s = try f(name, a) { note(s); return Done(s, await settle(before, grace: 0.18, cap: 0.65)) }
         }
         #endif
         switch name {
@@ -723,7 +735,7 @@ final class Tools {
             // Play pressed twice is a pause, and it often shows nothing the first time.
             let once = to.item != nil && !right && times == 1 && Proof.acts(named), mark = "\(before.pid)|\(before.title)|\(named)"
             if once, played.request == epoch, played.mark == mark { return Done("Clicked \"\(Safety.short(named))\" already, so it wasn't pressed again.", before) }
-            let still = calm; try await tap(to.point, to.item, what, count: times, right: right); hit = to.item; if once { played = (epoch, mark) }
+            let still = calm; snap(); try await tap(to.point, to.item, what, count: times, right: right); hit = to.item; if once { played = (epoch, mark) }
             if Tools.brisk { return Done("Clicked.", before) }        // the player itself says when it plays
             // On a web page the answer comes over the internet, so it gets longer to show.
             let role = to.item?.role ?? "", field = Safety.textual.contains(role), web = before.page && to.item?.page != false && !field
@@ -732,7 +744,7 @@ final class Tools {
             let presses = !right && !field && to.item?.on == nil && ["AXLink", "AXButton", "AXTab", "AXCell", "AXRow"].contains(role) && !Tools.local.contains(Match.plain(named)) && !Proof.acts(named)
             let stays = role != "AXLink" && hint.button.map { b in if case .none = Match.find(b, before.items) { return false }; return Match.plain(b) != Match.plain(named) } ?? false
             let leads = presses && !stays
-            let l = await settle(before, grace: leads ? 1.4 : web ? 1.2 : presses ? 0.8 : 0.45, cap: 1.5, hint, on: to.item, leads: leads, calm: still), did = (named.isEmpty ? "Clicked." : "Clicked \"\(Safety.short(named))\".") + to.aside
+            let l = await settle(before, grace: leads ? 1.3 : web ? 1.05 : presses ? 0.65 : 0.35, cap: 1.5, hint, on: to.item, leads: leads, calm: still), did = (named.isEmpty ? "Clicked." : "Clicked \"\(Safety.short(named))\".") + to.aside
             remember(to.item, near: to.near || !to.aside.isEmpty, times: times, right: right, before, changed: l.sparse || before.gist != l.gist)
             if let i = to.item, !right, before.gist != l.gist { Atlas.shared.learn(i, before, l) }
             var d = Done(!l.sparse && before.gist == l.gist && !(field && l.items.contains { $0.id == to.item?.id && $0.focused }) ? did + (once ? " It was pressed; such buttons often show nothing." : " Nothing visible changed.") : did, l); d.hold = to.near; return d
@@ -748,9 +760,9 @@ final class Tools {
             try fresh(p)
             do {
                 let hid = clear(p) || clear(q); defer { if hid { usleep(80_000); duck(false) } }
-                try await mouse(p, what); try await mouse(q, what); note(what); highlight(p); try live(); screen.drag(p, q)
+                try await mouse(p, what); try await mouse(q, what); note(what); highlight(p); try live(); snap(); screen.drag(p, q)
             }
-            let l = await settle(before, grace: 0.45, cap: 1.5); return Done(effect("Dragged.", before, l), l)
+            let l = await settle(before, grace: 0.35, cap: 1.5); return Done(effect("Dragged.", before, l), l)
         case "scroll":
             try await ready()
             let to = a["x"] == nil && a["id"] == nil && a["label"] == nil ? nil : try await target(a), before = screen.before()
@@ -758,7 +770,7 @@ final class Tools {
             if Safety.offLimits.contains(try screen.under(p).bundle) { throw Fail("That app is off limits.") }
             let n = min(20, max(1, int(a, "amount") ?? 5)) * 80
             let d = [ "up": (0, n), "down": (0, -n), "left": (n, 0), "right": (-n, 0) ][try str(a, "direction").lowercased()] ?? (0, -n)
-            try live(); note("Scrolling"); if to == nil { keep(.init(kind: "scroll", name: try str(a, "direction").lowercased(), app: before.bundle, count: n / 80), before) } else { spoil("scrolled at a spot") }; screen.scroll(p, dx: d.0, dy: d.1)
+            try live(); note("Scrolling"); if to == nil { keep(.init(kind: "scroll", name: try str(a, "direction").lowercased(), app: before.bundle, count: n / 80), before) } else { spoil("scrolled at a spot") }; snap(); screen.scroll(p, dx: d.0, dy: d.1)
             let l = await settle(before, grace: 0.3, cap: 1); return Done(effect("Scrolled.", before, l), l)
         case "type_text":
             try await ready(); let s = try str(a, "text"); let f = try AX.focus()
@@ -852,7 +864,7 @@ final class Tools {
             try live()
             note("Pressing \(Safety.name(k, mods))"); if ["return", "enter"].contains(k) || mods.contains("ctrl") || ["up", "down", "escape"].contains(k) { written = "" }; let combo = (["ctrl", "alt", "shift", "cmd"].filter(mods.contains) + [k]).joined(separator: "+")
             if Shell.covers(before.bundle) { spoil("a terminal or another AI") } else if Memory.keys.contains(combo) { keep(.init(kind: "key", name: combo, app: before.bundle), before) } else { spoil("key " + combo) }
-            let still = calm, enters = Tools.enters(k, mods) && inText; screen.press(k, mods)
+            let still = calm, enters = Tools.enters(k, mods) && inText; snap(); screen.press(k, mods)
             // Return in a box often brings up a page, and shortcuts such as cmd+n a window.
             let l = await settle(before, grace: enters ? 1.4 : mods.contains("cmd") && ["n", "t", "o", "f", "p", "s", ","].contains(k) ? 0.7 : 0.35, cap: 1.5, enters ? steps : Hint(), leads: enters, calm: still); return Done(effect("Pressed \(Safety.name(k, mods)).", before, l), l)
         case "wait":

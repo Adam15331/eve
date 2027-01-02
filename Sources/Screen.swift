@@ -639,7 +639,7 @@ final class Screen {
     /// A page or spinner that this action set going is given longer than `cap`.
     func settle(from before: Look?, grace: Double, cap: Double, pace: Pace = Pace(), until ok: (Look) -> Bool = { _ in true }, stop: () -> Bool) async -> Look {
         let began = Date(), start = before?.gist ?? "", known = Set(before?.items.map(\.label) ?? []); var last = "", since = began, spot: CGRect?
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        try? await Task.sleep(nanoseconds: 30_000_000)
         // The old page, saying that a new one is on its way.
         func leaving(_ l: Look) -> Bool { l.loading && before?.loading == false && l.gist == start }
         // What had already been so before the action isn't its doing, as in a game on a web page.
@@ -649,7 +649,7 @@ final class Screen {
         // Some pages never say that they are done, or never keep still. One that has had new contents for a while is as good as done.
         func fresh(_ l: Look) -> Bool { before != nil && l.gist != start && !l.thin && !l.blankPage && l.items.lazy.filter { !$0.label.isEmpty && !known.contains($0.label) && !Look.waits($0.label) }.prefix(3).count == 3 }
         var freshAt: Date?
-        func idle(_ took: Double) -> Bool { guard took >= pace.idle, let v = live.drawn(Screen.home()) else { return false }; return Date().timeIntervalSince(v) >= 0.35 }
+        func idle(_ took: Double) -> Bool { guard took >= pace.idle, let v = live.drawn(Screen.home()) else { return false }; return Date().timeIntervalSince(v) >= 0.25 }
         var turned = before == nil          // on a different page than before, which may still be filling in
         // In slow apps the live view tells when things are still, so the window is read once instead of over and over.
         if slow, latest.pid == Screen.frontApp?.processIdentifier {
@@ -661,7 +661,7 @@ final class Screen {
                 let l = scan(); if took > limit(l) || stop() || l.problem == nil && !l.dialog && pace.leave(l) { return l }
                 if l.gist == start, took < grace, !idle(took) { break }        // nothing yet, and it should lead somewhere
                 if (ok(l) || (l.problem != nil && l.pid != 0)) && !l.loading && !working(l) { return l }
-                try? await Task.sleep(nanoseconds: 50_000_000)
+                try? await Task.sleep(nanoseconds: 30_000_000)
             }
         }
         while true {
@@ -682,11 +682,11 @@ final class Screen {
                 // Something has begun to move since the action, and hasn't stopped: it is being worked on.
                 if m != start || took >= (pace.calm && drawn < 0.25 && pace.idle > 0.7 ? grace + 0.6 : grace) { return l }
                 // Nothing to read has changed, but the picture has, as when a video starts. A page is drawn a moment before it can be read.
-                if took >= 0.6, let v = live.moved(Screen.home()), v > began, now.timeIntervalSince(v) >= 0.35 || took >= (pace.calm ? 1 : grace) { return l }
+                if took >= 0.45, let v = live.moved(Screen.home()), v > began, now.timeIntervalSince(v) >= 0.25 || took >= (pace.calm ? 0.85 : grace) { return l }
                 // Not a dot has been drawn for a while, not even a spinner: nothing is on its way.
                 if idle(took) { return l }
             }
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            try? await Task.sleep(nanoseconds: 30_000_000)
         }
     }
 

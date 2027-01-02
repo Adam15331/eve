@@ -57,7 +57,14 @@ enum Hints {
         }
     }
     private static let group: [UInt8] = { var g = [UInt8](repeating: 0, count: 128); for (i, s) in ["aeiou", "bpvf", "dt", "gkC", "sC", "lr", "mn"].enumerated() { for c in s.utf8 where g[Int(c)] == 0 { g[Int(c)] = UInt8(i + 1) } }; return g }()
-    private static func swap(_ x: UInt8, _ y: UInt8) -> Double { x == y ? 0 : group[Int(x)] != 0 && group[Int(x)] == group[Int(y)] ? 0.4 : 1 }
+    private static func swap(_ x: UInt8, _ y: UInt8) -> Double {
+        if x == y { return 0 }
+        if group[Int(x)] != 0 && group[Int(x)] == group[Int(y)] { return 0.4 }
+        // Accent swaps across groups: sh/ch <-> s/z, th/dh (t/d) <-> s/z.
+        let a = min(x, y), b = max(x, y)
+        if (a == UInt8(ascii: "C") && b == UInt8(ascii: "s")) || (b == UInt8(ascii: "s") && (a == UInt8(ascii: "d") || a == UInt8(ascii: "t"))) { return 0.4 }
+        return 1
+    }
 
     /// Everyday words that are never the name being looked for.
     private static let plain = Set(cut("the, a, an, in, on, of, to, for, from, at, is, it, it's, its, and, or, my, me, i, you, what, what's, whats, how, who, when, where, will, can, could, would, please, hey, eve, weather, whether, whats the, today, tomorrow, tonight, this, that, weekend, week, now, time, like, hot, cold, warm, rain, far, find, show, map, maps, flight, flights, open, close, quit, launch, start, call, send, message, text, email, write, reply, tell, remind, about, meeting, much, many, convert, worth, hundred, thousand, turn, get, go").map(sound))
@@ -94,7 +101,7 @@ enum Hints {
     // Each sign is whole words, with a space on both sides.
     private static func signs(_ s: String) -> [String] { cut(s).map { " \($0) " } }
     private static let placeSigns = signs("weather in, weather like in, whether in, weather for, weather at, forecast for, forecast in, temperature in, hot is it in, cold is it in, warm is it in, how hot, how cold, how warm, rain in, raining in, snow in, snowing in, sunny in, humid in, time in, time is it in, time it is in, time zone, flight, flights, fly to, fly from, flying to, airport, hotel in, hotels in, directions to, how far, distance, drive to, route to, get to, way to, on the map, on a map, on maps, in maps, trip to, travel to, holiday in, vacation in, visa for, capital of, population of, sunrise in, sunset in, prayer time in, prayer times in, where is, restaurants in, will it rain")
-    private static let appSigns = signs("open, open up, launch, start, quit, close, force quit, switch to, install, uninstall, minimize, hide")
+    private static let appSigns = signs("open, open up, launch, start, play, quit, close, force quit, switch to, install, uninstall, minimize, hide")
     private static let nameSigns = signs("call, ring, phone, facetime, message, message to, text, email, email to, mail to, write to, reply to, tell, send, invite, meeting with, birthday of")
     private static let moneySigns = signs("dollar, dollars, euro, euros, pounds, dirham, dirhams, riyal, riyals, dinar, dinars, rupee, rupees, currency, exchange rate, convert")
     private static let common = Set(cut("the, a, an, my, your, his, her, our, their, this, that, these, those, it, them, me, him, us, all, any, some, new, to, from, and, or, in, on, up, down, off, out, over, back, about, with, for, every, everything, another, everyone, when, if, what, how, playing, recording, number, last, next, first, one, two"))
@@ -102,7 +109,7 @@ enum Hints {
     private static let known = Set(cut("spanish, french, arabic, german, italian, chinese, japanese, korean, hindi, urdu, russian, turkish, portuguese, dutch, monday, tuesday, wednesday, thursday, friday, saturday, sunday, january, february, march, april, may, june, july, august, september, october, november, december, pdf, eve, english, mac, wifi, wi, fi, bluetooth, youtube, google, whatsapp, spotify, chrome, safari, gmail, netflix, instagram, tiktok, chatgpt, word, excel, christmas, ramadan, eid"))
 
     /// In every list that is given: Eve's own name and the apps people name most.
-    static let always = cut("Eve, WhatsApp, YouTube, Spotify, Google Chrome, Safari, Gmail, Netflix, Instagram, TikTok, ChatGPT")
+    static let always = cut("Eve, Chess, WhatsApp, YouTube, Spotify, Google Chrome, Safari, Gmail, Netflix, Instagram, TikTok, ChatGPT")
 
     // MARK: apps on this Mac
 

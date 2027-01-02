@@ -118,7 +118,7 @@ final class Ears {
         // Nothing to repair in a word or two that eve knows.
         if !Voice.command(base) {
             // With the strong one, choosing again made more of them wrong than right.
-            if !f.agreed, a.from != "strong", let r = Rescore.best(all), calm(r, base) { f.best = r }
+            if !f.agreed, (a.from != "strong" || (a.sure > 0 && a.sure < 0.65)), let r = Rescore.best(all), calm(r, base) { f.best = r }
             if let p = Cities.fix(f.best, others: f.all.filter { $0 != f.best }) { if p.sure { if calm(p.text, f.best) { f.best = p.text } } else if !Ahead.same(p.text, f.best) { f.maybe = p.text } }
         }
         f.best = ended(f.best, as: x)
@@ -167,7 +167,7 @@ final class Ears {
     }
     /// Words it keeps mistaking when they are said alone. Nobody says these to eve by themselves.
     static func lone(_ s: String) -> String {
-        ["cause": "Pause", "paws": "Pause", "muse": "Mute", "mude": "Mute", "nude": "Mute", "moot": "Mute", "on mute": "Unmute"][s.lowercased().filter { $0.isLetter || $0 == " " }.trimmingCharacters(in: .whitespaces)] ?? s
+        ["cause": "Pause", "paws": "Pause", "pours": "Pause", "muse": "Mute", "mude": "Mute", "nude": "Mute", "moot": "Mute", "on mute": "Unmute", "unmoot": "Unmute", "and mute": "Unmute", "and do": "Undo", "on do": "Undo", "claws": "Close"][s.lowercased().filter { $0.isLetter || $0 == " " }.trimmingCharacters(in: .whitespaces)] ?? s
     }
     func warm() { strong.warm(); Ears.extra.prepare(); Ears.lists; DispatchQueue.global(qos: .utility).async { Hints.warm() } }
     /// Lets go of the memory a minute after listening stops.

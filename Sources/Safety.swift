@@ -164,9 +164,9 @@ struct Intent {
         (.allow, rx(#"\b(?:allow|grant|authori[sz]e|approve|accept|agree|permit|trust|permission|(?:give|let) .*(?:access|permission|use|control))\b"#)),
         (.settings, rx(#"\b(?:turn .*(?:on|off|up|down)|turn (?:on|off|up|down)|switch (?:on|off|to|it|.* (?:on|off))|enable|disable|change|set (?!up)|adjust|reset|toggle|mute|unmute|connect|disconnect|increase|decrease|lower|raise|rename|make (?:\w+ ){1,5}(?:bigger|smaller|darker|brighter|louder|quieter|faster|slower|dark|light|default))\b"#)),
         (.pages, rx(#"\b(?:settings?|preferences|wi-?fi|bluetooth|volume|brightness|display|battery|wallpaper|dark mode|storage)\b"#)),
-        (.cancel, rx(#"\b(?:cancel|unsubscribe|refund|end my)\b"#)),
-        (.block, rx(#"\b(?:ban|kick)\b|\#(act)\b(?:block|report)\b"#)),
-        (.unfollow, rx(#"\b(?:unfollow|unsubscribe|unfriend|remove (?:\w+ ){0,3}friends?|stop follow(?:ing)?|leave (?:the |this |that )?(?:group|server|channel))\b"#)),
+        (.cancel, rx(#"\b(?:cancel|unsubscribe|refund|end (?:my|this|the) (?:subscription|membership|plan|trial)|end my|opt out(?: of)?|stop (?:getting |receiving )?(?:these |those |the |all |their )?(?:e-?mails?|mails?|newsletters?|notifications?|alerts?|updates?|promos?|promotions?|spam)|no more (?:e-?mails?|mails?|newsletters?|notifications?|alerts?|promos?|spam)|(?:take|get|remove) me off (?:this |the |that |their )?(?:list|mailing list|newsletter|e-?mails?)|stop (?:my |this |the )?(?:subscription|membership|plan|renewal|auto[- ]?renew(?:al)?))\b"#)),
+        (.block, rx(#"\b(?:ban|kick)\b|\#(act)\b(?:block|report)\b|\b(?:mark|flag) (?:it |this |that |them |these )?as spam\b|\bmute (?:this |that |the )?(?:person|user|account|sender)\b"#)),
+        (.unfollow, rx(#"\b(?:unfollow|unsubscribe|unfriend|remove (?:\w+ ){0,3}friends?|stop follow(?:ing)?|leave (?:the |this |that )?(?:group|server|channel|chat|conversation|community|workspace|team)|opt out(?: of)?|stop (?:getting |receiving )?(?:these |those |the |all |their )?(?:e-?mails?|mails?|newsletters?|notifications?|alerts?|updates?|promos?|promotions?|spam)|no more (?:e-?mails?|mails?|newsletters?|notifications?|alerts?|promos?|spam)|(?:take|get|remove) me off (?:this |the |that |their )?(?:list|mailing list|newsletter|e-?mails?)|stop (?:my |this |the )?(?:subscription|membership|plan|renewal|auto[- ]?renew(?:al)?))\b"#)),
         (.follow, rx(#"\b(?:follow(?! up)|subscribe|sub to|add (?:\w+ ){0,4}friends?|friend (?:him|her|them)|friend request|join (?:the |this |that |his |her )?(?:group|community|channel))\b"#)),
         (.claim, rx(#"\b(?:claim|collect|redeem|gifts?|prizes?|rewards?|(?:use|enter|try|put in|type in) (?:\w+ ){0,3}codes?)\b"#)),
         (.run, rx(#"\b(?:run|execute|install|set ?up|launch)\b"#)),
@@ -321,7 +321,7 @@ enum Safety {
             if b > 127 { ascii = false; break }
             if b == 95 || b == 45 || (65...90).contains(b) && (97...122).contains(last) || (48...57).contains(b) && letter(last) || (48...57).contains(last) && letter(b) || (b == 32 || b == 46 || b == 42) && !letter(before) && letter(last) { odd = true }; before = last; last = b
         }
-        if ascii, !odd, !glued.hits(s) { return s }
+        if ascii, !odd, !glued.hits(s) { return s.contains(" ") ? unsplit(s) : s }
         var o = ascii ? s : latin(shapes(s)); if o.contains("_") { o = o.replacingOccurrences(of: "_", with: " ") }
         let one = o.split(whereSeparator: \.isWhitespace)
         if one.count > 3, one.allSatisfy({ $0.count == 1 }), one.filter({ $0.first!.isLetter }).count > 2 { o = rx(#"\s{2,}"#).swap(o.trimmingCharacters(in: .whitespacesAndNewlines), "\n").split(separator: "\n").map { $0.filter { !$0.isWhitespace } }.joined(separator: " ") }
@@ -338,7 +338,35 @@ enum Safety {
         if t.contains(where: \.isNumber) { for (a, b) in digits { t = a.swap(t, b) } }
         t = dotted.all(t).reversed().reduce(t as NSString) { x, g in x.replacingCharacters(in: g, with: x.substring(with: g).filter(\.isLetter)) as NSString } as String
         t = named(t); for _ in 0..<2 { t = glued.swap(t, "$1 $2") }
-        return t != o && telling.hits(t) && !tells(t).isSubset(of: tells(o)) ? t : o
+        let out = t != o && telling.hits(t) && !tells(t).isSubset(of: tells(o)) ? t : o
+        return out.contains(" ") ? unsplit(out) : out
+    }
+    private static let plainWords: Set<String> = ["a", "an", "the", "to", "in", "on", "of", "for", "by", "at", "or", "and", "my", "do", "go", "no", "so", "up", "is", "it", "be", "we", "he", "me", "us", "if", "as", "can", "not", "all", "out", "new", "now", "get", "set", "add", "see", "use", "one", "two", "you", "are", "was", "has", "had", "but", "its", "her", "his", "our", "who", "how", "why", "off", "end", "run", "open", "show", "view", "edit", "save", "back", "next", "more", "less", "page", "file", "item", "list", "menu", "home", "help", "info", "user", "chat", "call", "mail", "note", "text", "link", "copy", "find", "play", "stop", "done", "live", "free", "full", "auto", "dark", "light", "voice"]
+    /// Rejoins an oddly split risky word ("Dele te" -> "Delete", "Pur chase" -> "Purchase") without merging ordinary English pairs.
+    private static func unsplit(_ s: String) -> String {
+        let parts = s.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 2 else { return s }
+        var out: [String] = []
+        var i = 0
+        var changed = false
+        while i < parts.count {
+            if i + 1 < parts.count {
+                let a = parts[i], b = parts[i + 1]
+                let bOk = !b.isEmpty && b.first!.isASCII && b.first!.isLowercase && b.allSatisfy { $0.isASCII && $0.isLetter }
+                let aOk = !a.isEmpty && a.allSatisfy { $0.isASCII && $0.isLetter }
+                if aOk, bOk, !(plainWords.contains(a.lowercased()) && plainWords.contains(b.lowercased())) {
+                    let joined = a + b
+                    if telling.hits(joined) {
+                        let cand = (out + [joined] + parts[(i + 2)...]).joined(separator: " ")
+                        if !tells(cand).isSubset(of: tells(s)) {
+                            out.append(joined); i += 2; changed = true; continue
+                        }
+                    }
+                }
+            }
+            out.append(parts[i]); i += 1
+        }
+        return changed ? out.joined(separator: " ") : s
     }
     private static func letter(_ b: UInt8) -> Bool { (65...90).contains(b) || (97...122).contains(b) }
     private static func exact(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
@@ -392,7 +420,7 @@ enum Safety {
     private static func named(_ s: String) -> String { humps.swap(names.all(s).reversed().reduce(s as NSString) { t, g in t.replacingCharacters(in: g, with: t.substring(with: g).lowercased()) as NSString } as String, " ") }
     private static let glued = rx(#"\b(buy|pay|order|purchase|place|complete|confirm|submit|finish|finalize|delete|erase|remove|wipe|empty|close|cancel|send|donate|uninstall|install|my|your|the|this|not|am|a|i'?m|place ?your|delete ?my|delete ?your|delete ?this)(now|it|this|that|all|my|your|account|order|payment|purchase|everything|forever|permanently|trash|bin|disk|data|items?|files?|messages?|photos?|post|comment|repository|project|money|human|robot|arobot|a)\b"#)
     /// One look for any word that could matter, before the slower rules are asked.
-    private static let telling = rx(#"buy|pay|order|purchas|check|donat|sell|bid|bet|trad|transfer|withdraw|deposit|money|fund|tip|rent|book|subscri|upgrade|renew|charge|invest|coin|robux|premium|unlock|pledge|delet|eras|wip|remov|destroy|purg|format|reset|empty|clear|drop|terminat|shred|restore|install|download|send|submit|publish|post|reply|call|share|invite|sign|log|allow|approv|accept|agree|grant|trust|enable|disable|turn|leave|quit|follow|block|report|robot|human|captcha|verif|puzzle|turnstile|person|pass|pin|card|cv[vc]|code|expir|secur|account|number|key|valid|forever|perman|ride|uber|swap|gift|member|token|plan|balance|sav(?:e|ing)|bot|image|picture|square|audio|challeng|slide|puzzle|cheer|empt|cancel|close|expir|mm"#)
+    private static let telling = rx(#"buy|pay|order|purchas|check|donat|sell|bid|bet|trad|transfer|withdraw|deposit|money|fund|tip|rent|book|subscri|upgrade|renew|charge|invest|coin|robux|premium|unlock|pledge|delet|eras|wip|remov|destroy|purg|format|reset|empty|clear|drop|terminat|shred|trash|restore|install|download|send|submit|publish|post|reply|call|share|invite|sign|log|allow|approv|accept|agree|grant|trust|enable|disable|turn|leave|quit|follow|block|report|robot|human|captcha|verif|puzzle|turnstile|person|pass|pin|card|cv[vc]|code|expir|secur|account|number|key|valid|forever|perman|ride|uber|swap|gift|member|token|plan|balance|sav(?:e|ing)|bot|image|picture|square|audio|challeng|slide|puzzle|cheer|empt|cancel|close|expir|mm"#)
     /// What a line says, as numbers: which of the rules it sets off.
     private static func tells(_ s: String) -> Set<Int> {
         var k = Set(signs.indices.filter { signs[$0].1.hits(s) }); if secure.hits(s) { k.insert(-1) }; if robot.hits(s) { k.insert(-2) }; if secret.hits(s) { k.insert(-3) }; return k

@@ -12,7 +12,7 @@ enum MeantTests {
             return
         }
         if let f = ProcessInfo.processInfo.environment["JARVIS_ROOM"] { room(f); return }
-        words(t); aside(t); whole(t)
+        words(t); aside(t); alive(t); whole(t)
     }
     private static func words(_ t: (String, Bool) -> Void) {
         for s in ["Eve, use the blue one", "Hey Eve what's on my calendar", "Good morning Eve, what have I got today?", "make it bigger, Eve", "scroll down a bit", "No, the other folder", "And then email it to Dad", "Cancel, cancel, cancel.", "Wait wait, not yet.", "Don't book it yet, just show me", "hold on", "wrong one", "don't", "Don't send it", "No, I said Bali", "delete the second paragraph", "open the downloads folder"] { t("for eve, at work: \(s)", Meant.judge(s, busy: true) == .yes) }
@@ -30,8 +30,9 @@ enum MeantTests {
         setvbuf(stdout, nil, _IOLBF, 0); setenv("JARVIS_WAV", f, 1); let v = Voice(), old = ProcessInfo.processInfo.environment["JARVIS_OLDBAR"] != nil, long = Double(ProcessInfo.processInfo.environment["JARVIS_SECS"] ?? "") ?? 60, t0 = Date()
         if !old { v.owner = { Meant.judge($0, $1, busy: false, order: Model.quick($0) != nil) } }
         v.heard = { s, o in print(String(format: "ROOM %5.1f bar %.3f", Date().timeIntervalSince(t0), v.level0), old ? "-" : "\(Meant.judge(s, o, busy: false, order: Model.quick(s) != nil))", s, separator: "\t") }
-        v.working = { true }; v.listen(); while Date().timeIntervalSince(t0) < long { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-        print(String(format: "BAR at the end %.3f", v.level0)); v.stop(); v.ears.close()
+        v.working = { true }; v.listen(); if ProcessInfo.processInfo.environment["JARVIS_CLEANED"] != nil { RunLoop.main.run(until: Date().addingTimeInterval(1)); v.pretendClean() }
+        while Date().timeIntervalSince(t0) < long { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        print(String(format: "BAR at the end %.3f", v.level0), "filter on:", v.isClean, String(format: "tried again in %.0f s", max(0, Echo.again))); v.stop(); v.ears.close()
     }
     private static func aside(_ t: (String, Bool) -> Void) {
         var a = Meant.Aside(); let now = Date(); t("nothing heard", a.take(123_456, now) == nil)
@@ -41,6 +42,14 @@ enum MeantTests {
         a.add("old", likely: true, now); t("not what is long past", a.take(1, now.addingTimeInterval(40)) == nil)
         a.add("open it", likely: true, now); t("said as it ended", a.late(now.addingTimeInterval(2)) == "open it" && a.isEmpty); a.add("he did", now); t("somebody else as it ended", a.late(now) == nil)
         let r = Brain.adding("\n[x]", to: ["content": [["type": "image"], ["type": "text", "text": "Done."]], "isError": false]); t("at the end of a result", ((r["content"] as? [[String: Any]])?[1]["text"] as? String) == "Done.\n[x]" && r["isError"] as? Bool == false)
+    }
+    /// The Mac's own way of taking its sound out: when it counts as dead, and that nothing is lost until it works.
+    private static func alive(_ t: (String, Bool) -> Void) {
+        let now = Date(); var a = Echo.Alive(now); t("alive: just begun", !a.dead(now.addingTimeInterval(3))); t("alive: nothing for long", a.dead(now.addingTimeInterval(4.5)))
+        a.hear(true, now.addingTimeInterval(200)); a.hear(false, now.addingTimeInterval(202)); t("alive: a quiet moment", !a.dead(now.addingTimeInterval(203))); t("alive: died later", a.dead(now.addingTimeInterval(205)))
+        Echo.forget(); Echo.silent(); let first = Echo.again; Echo.silent(); let second = Echo.again; Echo.forget(); t("silence: tried again later, then no more: \(first)", first > 290 && first < 301 && second > 1e6 && !Echo.broken)
+        let v = Voice(), s = v.pretend([("plain", 0.01), ("bridge", 0.01), ("clean", 0), ("bridge", 0.01), ("clean", 0), ("clean", 0.00001), ("bridge", 0.01), ("clean", 0)])
+        t("the second recorder goes on until there is sound: \(s)", s == ["plain", "bridge", "bridge", "bridge", "bridge", "clean", "clean", "clean"])
     }
     /// An AI that looks at the screen six times, half a second apart, and writes down what it gets.
     private static let script = #"""

@@ -7,7 +7,27 @@ enum Echo {
     /// It didn't work. Often only for a moment, such as while a video player is just starting its own sound, so it is tried again. After four times, or when it only gives silence, the ordinary microphone it is for a while.
     static var broken: Bool { get { Date() < until } set { if newValue { fails += 1; until = Date().addingTimeInterval(fails < 4 ? 1.5 : 300); if fails >= 4 { fails = 0 } } else { fails = 0; until = .distantPast } } }
     private static var until = Date.distantPast, fails = 0
-    static func silent() { until = .distantFuture }
+    /// Only silence came out. Once may be bad luck, so it is tried again after five minutes; twice is this Mac.
+    static func silent() { silences += 1; until = silences < 2 ? Date().addingTimeInterval(300) : .distantFuture }
+    private static var silences = 0
+    #if TESTING
+    static func forget() { silences = 0; fails = 0; until = .distantPast }
+    static var again: Double { until.timeIntervalSinceNow }
+    #endif
+    /// Whether a microphone still gives sound. Even a silent room is never exactly nothing: that is a microphone that has died.
+    struct Alive {
+        static let patience = 4.0
+        private(set) var last: Date
+        init(_ now: Date = Date()) { last = now }
+        mutating func hear(_ sound: Bool, _ now: Date = Date()) { if sound { last = now } }
+        func dead(_ now: Date = Date()) -> Bool { now.timeIntervalSince(last) > Alive.patience }
+    }
+    /// Asked of the sound as it comes in, before noise is taken out of it.
+    static func sounds(_ b: AVAudioPCMBuffer) -> Bool {
+        guard let p = b.floatChannelData?[0] else { return true }
+        for i in 0..<Int(b.frameLength) where abs(p[i]) > 1e-7 { return true }
+        return false
+    }
     #if TESTING || ASKS
     static var fake: Bool? = ProcessInfo.processInfo.environment["JARVIS_ECHO"].map { $0 == "1" }
     #endif

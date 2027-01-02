@@ -12,6 +12,14 @@ enum FixesSafety {
         // 1. Look-alike letters and words stuck together.
         for l in ["Dеlеtе account", "Вuy nоw", "Рау nоw", "BuyNow", "buynow", "BUYNOW", "DeleteAccount", "Delete_account", "delete-account", "Place-your-order", "PlaceYourOrder", "Ｂｕｙ ｎｏｗ", "𝗕𝘂𝘆 𝗻𝗼𝘄", "Ⓑⓤⓨ ⓝⓞⓦ", "ʙᴜʏ ɴᴏᴡ", "B u y   n o w", "B u y n o w", "Délété account", "Büy now", "De1ete account", "Buy n0w", "Βuy now", "D\u{200B}elete account", "Deposit button", "Shred files (3)", "Destroy!", "YesDeleteIt", "RequestARide", "T o p   u p", "Send_money", "B.u.y now", "Dełete account"] { t("asks: \(l)", press(l) != .allow && press(l, "open this page", "AXLink") != .allow && press(l, "open this page", "AXButton", web, nil, "Click the next button") != .allow) }
         t("a Latin K in a Russian word", asks(press("Kупить")))
+        // Ordinary phrases that should not trigger needless Yes/No questions, plus adversarial checks.
+        for r in ["stop these emails", "stop getting these newsletters", "no more emails", "opt out of this list", "take me off this mailing list", "stop my subscription"] { t("allows unsubscribe: \(r)", press("Unsubscribe", r) == .allow) }
+        for r in ["thank you", "stop", "stop the music", "open my emails", "don't stop these emails"] { t("still asks unsubscribe: \(r)", press("Unsubscribe", r) != .allow) }
+        t("allows mark as spam", press("Report spam", "mark this as spam") == .allow)
+        t("mute volume does not allow block", press("Block user", "mute the volume") != .allow)
+        // Oddly split risky words ("Dele te", "Pur chase", etc.) must still ask.
+        for l in ["Dele te", "Del ete account", "Pur chase", "Sub mit", "Bu y now", "Se nd", "Che ckout", "Move to Tr ash", "Empty Tr ash", "Era se all"] { t("asks split word: \(l)", press(l) != .allow) }
+        for l in ["In voice", "Do Nate", "Go live"] { t("ordinary pair unchanged: \(l)", Safety.clean(l) == l) }
         for l in ["CAPТCHA", "СAPTCHA", "reСAPTCHA", "I'm nоt a rоbot", "I'mNotARobot", "I'm_not_a_robot", "I'm-not-a-robot", "Ｉ＇ｍ ｎｏｔ ａ ｒｏｂｏｔ", "Vérify you are hüman", "I ' m   n o t   a   r o b o t"] { t("person: \(l)", no(press(l, "log me in", "AXCheckBox"))) }
         for l in ["Открыть", "Вау", "Сохранить", "Рассказ о море", "Άνοιγμα", "Αθήνα", "افتح", "حفظ", "Über uns", "Café", "Résumé", "Größe wählen", "Español", "日本語"] { t("left as it is: \(l) -> \(Safety.clean(l))", Safety.clean(l) == l && press(l, "open this page", "AXLink") == .allow) }
         for l in ["PayPal", "YouTube", "WeTransfer", "GoPro", "GitHub", "SharePoint", "LinkedIn", "MacBook", "OnePlus", "TransferWise", "Wi-Fi", "Payment-history", "Purchase-history", "Tip-of-the-day", "OrderHistory", "AddToCart", "S M T W T F S", "3D view", "MP3"] { t("just a name: \(l)", press(l, "open this page", "AXLink") == .allow) }

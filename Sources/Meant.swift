@@ -67,9 +67,11 @@ enum Meant: String {
     /// "No, something calmer", right after eve did something.
     static func turns(_ s: String) -> Bool { words(s).count < 11 && hit(turning, s) && !hit(between, s) }
     /// `order`: eve knows these words as something it can do at once. `job`: what it is doing now.
-    static func judge(_ s: String, busy: Bool, order: Bool = false, job: String = "") -> Meant {
+    static func judge(_ s: String, busy: Bool, order: Bool = false, job: String = "", speaker: Speaker.Match = .uncertain) -> Meant {
         let t = s.replacingOccurrences(of: "’", with: "'"), w = words(t); guard !w.isEmpty else { return .no }
-        if named(t) || Model.stops(t) { return .yes }
+        if Model.stops(t) { return .yes }
+        if speaker == .other { return named(t) && !busy ? .maybe : .no }
+        if named(t) { return .yes }
         if hit(about, t) { return busy ? .no : .maybe }
         if Voice.murmur(t) || ["please", "thanks", "thank you", "yeah yeah", "okay okay", "exactly", "really", "wow", "nice"].contains(w.joined(separator: " ")), Set(["hi", "hello", "hey"]).isDisjoint(with: Set(w)) { return .no }
         if w.count < 9, hit(saidIt, t) { return .yes }
@@ -119,9 +121,10 @@ enum Meant: String {
         return w.count < 4 || onScreen && w.count < 16 ? .maybe : .no
     }
     /// The same for both versions of a sentence: the likelier one to be for eve counts.
-    static func judge(_ s: String, _ other: String, busy: Bool, order: Bool = false, job: String = "") -> Meant {
-        let a = judge(s, busy: busy, order: order, job: job); if a == .yes || other.isEmpty { return a }
-        if named(other) { return .yes }; let b = judge(other, busy: busy, order: order, job: job); return a == .no && b == .no ? .no : .maybe
+    static func judge(_ s: String, _ other: String, busy: Bool, order: Bool = false, job: String = "", speaker: Speaker.Match = .uncertain) -> Meant {
+        let a = judge(s, busy: busy, order: order, job: job, speaker: speaker); if a == .yes || other.isEmpty { return a }
+        if named(other) { return speaker == .other ? (busy ? .no : .maybe) : .yes }
+        let b = judge(other, busy: busy, order: order, job: job, speaker: speaker); return a == .no && b == .no ? .no : .maybe
     }
 
     /// What was heard during the work and may not be for eve. It goes along with the next result, and the work isn't stopped for it.

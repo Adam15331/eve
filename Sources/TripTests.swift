@@ -133,6 +133,12 @@ enum TripTests {
         t("trip straight after \(String(format: "%.1f", took))", clicks == ["Door", "Lamp"] && (m.note ?? "").isEmpty && took < 2.5); t("trip never mixed", !logged().contains("MIXED") && logged().contains("asked beta")); wait(1.2)
 
         begin(); _ = go("alpha again"); wait(1.6); t("trip nothing after the end", clicks == ["Door"] && logged().contains("late The user pressed Stop") && !m.busy && (m.note ?? "").isEmpty)
+        // A click that did nothing, on a screen whose picture is the same afterwards: the job ends there, with a note.
+        begin(); m.tools.screen.fakePrint = { Screen.Print(px: .init(repeating: 90, count: 288 * 180), w: 288, h: 180, mouse: .zero) }
+        m.tools.screen.live.fakeDrawn = { .distantPast }
+        let dead = go("dead"); let told = m.note ?? ""
+        t("trip nothing changed ends at once \(String(format: "%.1f", dead.0)) \(told)", clicks == ["Dead"] && told == "Nothing changed." && dead.0 < 3)
+        m.tools.screen.fakePrint = nil; m.tools.screen.live.fakeDrawn = { AX.hop { moved } }
         begin(); _ = go("alpha"); m.submit("beta please"); wait(0.1); m.stop(); wait(2); t("trip stop while waiting", clicks == ["Door"] && !m.busy && !logged().contains("asked beta"))
         let after = go("beta now"); t("trip after stop", clicks == ["Door", "Lamp"] && after.0 < 2)
         begin(); _ = go("alpha"); m.submit("beta please"); wait(0.1); m.submit("no, look instead"); wait(6) { !m.busy }; t("trip two while waiting", logged().contains("asked beta please|no, look instead") && !logged().contains("MIXED") && clicks == ["Door", "Lamp"] && !m.busy)

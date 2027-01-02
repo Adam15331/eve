@@ -187,6 +187,10 @@ final class Model: ObservableObject {
             if Songs.lyrics(s, answering: self.askedBack, clear: self.voice.clear) { Log.add("ignored a song"); return }
             if !self.meant(s, other) { Log.add("not for eve"); return }
             let who = self.who(s, other); if who == .no { Log.add("somebody else talking"); return }
+            if who == .yes, !self.voice.echoClean, !self.voice.lastPCM.isEmpty {
+                let pcm = self.voice.lastPCM, spk = self.voice.speaker
+                DispatchQueue.global(qos: .utility).async { spk.learn(pcm) }
+            }
             var s = s, other = other; if self.corrected(&s, &other) { return }        // "No, I said Bali"
             if let d = self.voice.doubt, d.0 == s, self.unsure(d.0, d.1) { return }        // "Bali or Boston?"
             var all = s
@@ -239,9 +243,11 @@ final class Model: ObservableObject {
     private var unsureWho: (ticket: Int, note: String?)?
     /// Whether these words are for eve. An answer to its question is, and so is the rest of a request that has only just begun.
     func who(_ s: String, _ other: String = "") -> Meant {
-        if askedBack || question != nil || ear.expects(s) || teach.takes(s) || half && Date().timeIntervalSince(spokeAt) < 20 { return .yes }
+        let spk = voice.match
+        if spk != .other, (askedBack || question != nil || ear.expects(s) || teach.takes(s) || half && Date().timeIntervalSince(spokeAt) < 20) { return .yes }
         let known = Model.quick(s) != nil || !other.isEmpty && Model.quick(other) != nil || Songs.named(s)
-        let m = Meant.judge(s, other, busy: busy, order: known, job: busy ? last : ""); if m == .yes { return m }
+        let m = Meant.judge(s, other, busy: busy, order: known, job: busy ? last : "", speaker: spk); if m == .yes { return m }
+        if spk == .other { return m }
         // The rest of a sentence that broke off: "search for", and then "red shoes".
         if busy, brain.taken, !brain.acted, bySpeech, Date().timeIntervalSince(spokeAt) < 4 { return Voice.unfinished(last) ? .yes : .maybe }
         if !busy, m == .maybe, Date().timeIntervalSince(spokeAt) < 30, Meant.turns(s) { return .yes }
@@ -526,7 +532,9 @@ final class Model: ObservableObject {
         "googledocs": ("Google Docs", "https://docs.google.com"), "googledrive": ("Google Drive", "https://drive.google.com"), "googletranslate": ("Google Translate", "https://translate.google.com"), "googleclassroom": ("Google Classroom", "https://classroom.google.com"),
         "tiktok": ("TikTok", "https://www.tiktok.com"), "instagram": ("Instagram", "https://www.instagram.com"), "facebook": ("Facebook", "https://www.facebook.com"), "twitter": ("X", "https://x.com"), "reddit": ("Reddit", "https://www.reddit.com"),
         "pinterest": ("Pinterest", "https://www.pinterest.com"), "twitch": ("Twitch", "https://www.twitch.tv"), "netflix": ("Netflix", "https://www.netflix.com"), "wikipedia": ("Wikipedia", "https://www.wikipedia.org"), "amazon": ("Amazon", "https://www.amazon.com"),
-        "github": ("GitHub", "https://github.com"), "linkedin": ("LinkedIn", "https://www.linkedin.com"), "youtubestudio": ("YouTube Studio", "https://studio.youtube.com"), "youtubemusic": ("YouTube Music", "https://music.youtube.com")]
+        "github": ("GitHub", "https://github.com"), "linkedin": ("LinkedIn", "https://www.linkedin.com"), "youtubestudio": ("YouTube Studio", "https://studio.youtube.com"), "youtubemusic": ("YouTube Music", "https://music.youtube.com"),
+        "chatgpt": ("ChatGPT", "https://chatgpt.com"), "claude": ("Claude", "https://claude.ai"), "grok": ("Grok", "https://grok.com"), "googlesheets": ("Google Sheets", "https://sheets.google.com"), "googleslides": ("Google Slides", "https://slides.google.com"),
+        "googlecalendar": ("Google Calendar", "https://calendar.google.com"), "googlephotos": ("Google Photos", "https://photos.google.com"), "chesscom": ("Chess.com", "https://www.chess.com"), "lichess": ("Lichess", "https://lichess.org"), "notion": ("Notion", "https://www.notion.so"), "figma": ("Figma", "https://www.figma.com")]
     static func quick(_ s: String) -> Quick? { quick(s, in: known, front: Screen.frontApp?.bundleIdentifier ?? "") }
     static func quick(_ s: String, in known: [String: String], front: String) -> Quick? {
         if Direct.corrected(s) { return nil }
@@ -544,8 +552,8 @@ final class Model: ObservableObject {
         if let d = Direct.read(s, known: known, front: front) { return d }
         if !known.isEmpty, let p = Places.find(s, front: front, steam: known["steam"] != nil) { return .act("open_place", ["url": p.url], "Opening \(p.name)", "opened \(p.name)", open: true) }
         var w = core(s); let j = w.joined(separator: " ")
-        for d in ["down", "up"] where ["scroll \(d)", "scroll \(d) a bit", "scroll \(d) a little", "scroll \(d) more"].contains(j) { return .scroll(d) }
-        if ["go back", "go back a page", "go back one page", "go to the previous page"].contains(j) { return Safety.browsers.contains(front) ? .back : nil }
+        for d in ["down", "up"] where ["scroll \(d)", "scroll \(d) a bit", "scroll \(d) a little", "scroll \(d) more", "scroll \(d) a lot", "page \(d)"].contains(j) { return .scroll(d) }
+        if ["go back", "go back a page", "go back one page", "go to the previous page", "previous page", "back a page"].contains(j) { return Safety.browsers.contains(front) ? .back : nil }
         // An installed app of the same name comes first, so this waits until the apps are known.
         guard !known.isEmpty else { return nil }
         guard let p = [["go", "to"], ["go", "on"], ["take", "me", "to"], ["pull", "up"], ["open", "up"], ["bring", "up"], ["open"], ["visit"], ["launch"]].first(where: { w.starts(with: $0) }) else { return nil }; w.removeFirst(p.count)
@@ -972,7 +980,7 @@ final class Panel: NSPanel {
         Log.add("launch"); menu(); watch(); Roam.shared.begin(); Awake.shared.begin { [weak self] in self?.wanted == true }
         Updater.shared.begin(m, isOpen: { [weak self] in self?.wanted == true })
         #if !TESTING
-        Strong.shared.prepare(); better(20)
+        Strong.shared.prepare(); Speaker.shared.prepare(); better(20)
         #endif
         Tour.shared.begin(m, used: Setup.used, wake: { [weak self] in if self?.wanted == false { self?.show() } }, over: { [weak self] mic in guard let s = self else { return }; s.listen(); if mic { s.m.setup.ask() }; if s.m.needSignIn, s.m.note == nil, !s.m.busy { s.m.checkSignIn() } })        // turning eve off on the way takes the note about signing in with it
         // After an update Eve starts out of sight, with the microphone off.
@@ -1100,6 +1108,7 @@ w.sendEvent(e) } }
     private func better(_ secs: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + secs) { [weak self] in
             if !Stage.on, !Strong.shared.there { Strong.shared.get(began: { DispatchQueue.main.async { self?.fetching() } }, done: { ok in if ok { DispatchQueue.main.async { if self?.m.voice.on == true { Strong.shared.warm() } } } }) }
+            if !Stage.on, Strong.on, !Speaker.shared.there { Speaker.shared.get { ok in if ok { DispatchQueue.main.async { if self?.m.voice.on == true { Speaker.shared.warm() } } } } }
             self?.better(Strong.shared.there ? 1800 : min(86_400, max(1800, secs * 2)))
         }
     }
@@ -1107,7 +1116,7 @@ w.sendEvent(e) } }
         guard !Stage.on, wanted, !m.busy, m.note == nil, m.question == nil else { return }
         m.tell("I'm getting a better listener, so I hear you better.", detail: "It's \(Strong.size / 1_000_000) MB, once, and it stays on this Mac. To stop it, click my pet and choose Better listening.")
     }
-    func applicationWillTerminate(_ n: Notification) { Guard.shared.bye(); m.login?.terminate(); m.voice.stop(); m.voice.ears.close(); m.brain.reset() }
+    func applicationWillTerminate(_ n: Notification) { Guard.shared.bye(); m.login?.terminate(); m.voice.stop(); m.voice.ears.close(); Speaker.shared.close(); m.brain.reset() }
     /// Eve's own black pointer glides to where it is about to click, then fades. It never holds up the click.
     func flash(_ p: CGPoint) {
         let y = (NSScreen.screens.first?.frame.maxY ?? 0) - p.y, to = CGPoint(x: p.x - 20, y: y - 44), now = Date()

@@ -11,6 +11,8 @@ enum HearHintsTests {
         t("misheard Omar is offered", has("Send a message to Homer", "Omar"))
         t("two words can be one place", has("What's the weather in Aby Dhabi", "Abu Dhabi"))
         t("installed apps are offered", has("Open Calculate her", "Calculator"))
+        t("chess hinted on play chase", has("Play chase", "Chess"))
+        t("accent swap sh/s is close", Hints.far(Hints.sound("chess"), Hints.sound("ses")) < 0.5)
         t("currencies are offered", has("How much is 100 dollars in the rooms", "dirhams"))
         for s in ["Close this window", "Reply to the last email", "Remind me to buy milk", "Turn off the lights", "Make the text bigger on this page", "What does this error message mean?", "Send the file", "Start the timer", ""] { t("everyday request gets no hints: \(s)", Hints.words(for: s).isEmpty) }
         for s in ["Open Spotify", "Call Fatima and tell me the weather in Rome and convert 5 dollars"] { let w = Hints.words(for: s); t("short list, Eve in it, no doubles: \(s)", w.count <= Hints.most && w.contains("Eve") && Set(w.map { $0.lowercased() }).count == w.count) }

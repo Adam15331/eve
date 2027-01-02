@@ -23,6 +23,8 @@ enum HearRescoreTests {
         for (a, b) in bad { let r = best(a, b); t("rescore: not made dangerous: \(b)", r == nil || Rescore.risks(Rescore.plain(r!)).isSubset(of: Rescore.risks(Rescore.plain(a))) && r != b) }
         t("rescore: danger that most heard", best("Repeat this file.", "Delete this file", ("Delete this file.", "whisper")).map { Rescore.plain($0) == ["delete", "this", "file"] } ?? true)
         t("rescore: other guesses don't vote", { let r = best("Repeat this file.", "Repeat this file", ("Delete this file", "speech-alt"), ("Delete this file", "dictation-alt")); return r == nil }())
+        t("rescore: play chess over play chase", best("Play chase.", "Play chess") == "Play chess")
+        t("rescore: scroll down over scrawl down", best("Scrawl down.", "Scroll down") == "Scroll down")
     }
 }
 #endif

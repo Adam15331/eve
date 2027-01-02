@@ -45,6 +45,8 @@ struct Proof {
         guard ["click", "key", "open_url", "menu"].contains(kind), let l = end else { return false }
         return unmoved != nil || l.loading && l.title == before?.title && l.items.map(\.label) == before?.items.map(\.label)
     }
+    /// The last step changed nothing, and the screen is as it was before the job: nothing of the job shows.
+    var nowhere: Bool { guard let u = unmoved else { return false }; return u.pid == start.pid && u.gist == start.gist }
     /// It did after all, a little later.
     mutating func moved(_ l: Look) { unmoved = nil; end = l }
 

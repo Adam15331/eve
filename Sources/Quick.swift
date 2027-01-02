@@ -66,6 +66,7 @@ enum Direct {
         put("cmd+s", "pressed Save", "save", "save it", "save this", "save that", "save the document", "save the file", "save this document", "save my document", "save my work")
         put("cmd+a", "selected everything", "select all", "select everything", "select all of it"); put("cmd+c", "pressed Copy", "copy", "copy that", "copy it", "copy this")
         put("cmd+m", "minimized the window", "minimize", "minimize it", "minimize this", "minimize the window", "minimize this window"); put("ctrl+cmd+f", "switched full screen", "full screen", "go full screen", "make it full screen", "make this full screen", "exit full screen", "leave full screen", "get out of full screen")
+        put("cmd+h", "hid the app", "hide", "hide this", "hide the app", "hide this app"); put("cmd+tab", "switched apps", "switch app", "switch apps", "last app", "previous app", "go back to the last app")
         return o
     }()
     private static let browsing: [String: (String, String)] = {
@@ -74,7 +75,8 @@ enum Direct {
         put("cmd+t", "opened a new tab", "new tab", "open a new tab", "open new tab", "make a new tab", "open another tab"); put("cmd+w", "closed the tab", "close tab", "close the tab", "close this tab")
         put("cmd+r", "refreshed the page", "refresh", "refresh the page", "refresh this", "refresh this page", "refresh it", "reload", "reload the page", "reload this page"); put("cmd+shift+t", "reopened the tab", "reopen the tab", "reopen that tab", "reopen the last tab", "open the last tab again", "reopen closed tab")
         put("ctrl+tab", "went to the next tab", "next tab", "go to the next tab", "switch tab", "switch tabs"); put("ctrl+shift+tab", "went to the previous tab", "previous tab", "go to the previous tab")
-        put("cmd+]", "went forward a page", "go forward", "go forward a page"); put("cmd+=", "zoomed in", "zoom in"); put("cmd+-", "zoomed out", "zoom out")
+        put("cmd+]", "went forward a page", "go forward", "go forward a page"); put("cmd+=", "zoomed in", "zoom in"); put("cmd+-", "zoomed out", "zoom out"); put("cmd+0", "reset the zoom", "reset zoom", "actual size", "normal size", "default zoom")
+        put("cmd+n", "opened a new window", "new window", "open a new window", "open new window"); put("cmd+f", "opened Find", "find on page", "search on page", "find on this page", "search on this page")
         return o
     }()
     private static let louder: Set<String> = ["volume up", "turn up the volume", "turn the volume up", "turn it up", "louder", "make it louder", "increase the volume", "raise the volume"], quieter: Set<String> = ["volume down", "turn down the volume", "turn the volume down", "turn it down", "quieter", "make it quieter", "lower the volume", "decrease the volume"]
@@ -108,6 +110,8 @@ enum Direct {
         // In a call, "mute" means the microphone.
         let call = browser || ["zoom", "discord", "teams", "facetime", "slack", "webex", "skype", "whatsapp"].contains { front.lowercased().contains($0) }
         if !call || t.contains("volume") || t.contains("sound") || t.contains("my mac"), ["mute", "mute it", "mute the volume", "mute the sound", "mute my mac", "unmute", "unmute it", "unmute the sound", "unmute the volume", "unmute my mac"].contains(t) { return .act("volume", ["mute": t.hasPrefix("un") ? "no" : "yes"], "Working", t.hasPrefix("un") ? "unmuted the sound" : "muted the sound") }
+        if ["max volume", "full volume", "volume to max", "turn volume to max", "turn the volume to max", "volume all the way up"].contains(t) { return .act("volume", ["to": "100"], "Setting the volume", "set the volume to 100") }
+        if ["half volume", "volume to half"].contains(t) { return .act("volume", ["to": "50"], "Setting the volume", "set the volume to 50") }
         if let m = take(setVolume, t), let n = Int(m[1]), n <= 100 { return .act("volume", ["to": "\(n)"], "Setting the volume", "set the volume to \(n)") }
         if let m = take(looks, t) ?? take(turnOn, t) { return .act("appearance", ["to": m[1]], "Switching to \(m[1]) mode", "switched the Mac to \(m[1]) mode") }
         if let m = take(unlooks, t) { let d = m.dropFirst().contains("dark") ? "light" : "dark"; return .act("appearance", ["to": d], "Switching to \(d) mode", "switched the Mac to \(d) mode") }
