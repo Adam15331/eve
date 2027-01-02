@@ -51,7 +51,8 @@ final class Model: ObservableObject {
     var clearMarks: () -> Void = {}
     private var fade: Timer?, last = "", watch: Timer?, needing: Need?, raced = false
     /// The words sent to Claude, kept for one more try. `ticket` changes with every request and every Stop.
-    private var sent = "", ticket = 0, carried = -1, retried = false, bySpeech = false, askedBack = false, half = false, spokeAt = Date.distantPast
+    private var sent = "", ticket = 0, carried = -1, retried = false, bySpeech = false, askedBack = false, half = false
+    var spokeAt = Date.distantPast, openedAt = Date.distantPast
     private var pulse: Timer?, hintOff: Timer?, askedAt = Date(), talkOff: Timer?, stoppedAt = Date.distantPast
     /// An earlier, finished request that the current one leans on. It must never be done again.
     private var settled = ""
@@ -223,13 +224,13 @@ final class Model: ObservableObject {
             if self.teach.takes(w) || self.teach.takes(other) || Songs.lyrics(w, answering: self.askedBack, clear: self.voice.clear) { return }
             guard Back.words(w) == nil, self.tools.back.map({ !$0.needed && !Model.followsOn(w, answering: self.askedBack) }) ?? true else { return }
             guard !self.ear.expects(w), !self.busy, !self.brain.busy, self.question == nil, !self.needSignIn, !self.locked, !Net.offline, self.watch?.isValid != true,
-                  !Model.stops(w), !Model.clears(w), !Voice.command(w), Model.quick(w) == nil, Model.quick(other) == nil, Model.lead(w) == nil, Memory.shared.recall(w, front: Memory.front) == nil else { return }
+                  !Model.stops(w), !Model.clears(w), !Voice.command(w), Model.quick(w) == nil, Model.quick(other) == nil, Meant.reply(w, recent: Date().timeIntervalSince(self.spokeAt) < 30 || Date().timeIntervalSince(self.openedAt) < 20) == nil, Model.lead(w) == nil, Memory.shared.recall(w, front: Memory.front) == nil else { return }
             self.tools.back = nil; Log.add("head start"); self.brain.headStart(w, Brain.spoken(w, other) + (self.who(w, other) == .maybe ? Meant.doubt : ""))
         }
         voice.goesOn = { self.brain.drop() }
         voice.nothing = { self.brain.drop() }
         voice.state = { if !$0 { self.brain.drop() }; self.listening = $0;
-            if $0 { self.refocus() }; if !$0 { self.level = 0; self.quiet() } }
+            if $0 { self.openedAt = Date(); self.refocus() }; if !$0 { self.level = 0; self.quiet() } }
         voice.level = { self.level = $0 }
         voice.problem = { self.setup.stepAside(); self.tell($0, button: $0.contains("microphone switched on") ? .init(name: "Open Settings") { Permissions.openPane("Microphone") } : nil) }
         Songs.follow(); Net.start(); checkSignIn()
@@ -250,8 +251,15 @@ final class Model: ObservableObject {
         if spk == .other { return m }
         // The rest of a sentence that broke off: "search for", and then "red shoes".
         if busy, brain.taken, !brain.acted, bySpeech, Date().timeIntervalSince(spokeAt) < 4 { return Voice.unfinished(last) ? .yes : .maybe }
-        if !busy, m == .maybe, Date().timeIntervalSince(spokeAt) < 30, Meant.turns(s) { return .yes }
-        if !busy, m == .no, Date().timeIntervalSince(spokeAt) < 60, Model.followsOn(s) { return .maybe }
+        if !busy {
+            let justOpened = Date().timeIntervalSince(openedAt) < 20, recent = Date().timeIntervalSince(spokeAt) < 30
+            if (recent || justOpened), Meant.thanks(s) { return .yes }
+            if m == .maybe {
+                if recent, Meant.turns(s) { return .yes }
+                if justOpened, !Meant.toOther(s) { return .yes }
+            }
+            if m == .no, Date().timeIntervalSince(spokeAt) < 60, Model.followsOn(s) { return .maybe }
+        }
         return m
     }
     // MARK: Misheard words
@@ -849,6 +857,7 @@ final class Model: ObservableObject {
         sent = before + (spoken ? Brain.spoken(t, other, all: voice.versions) : t) + (doubtful ? Meant.doubt : "") + (working && !waiting ? "\n[Said while you were still working on the request before. If this adds to it, finish both.]" : "")
         sent += failed + side.note; learning = nil
         if let j = teach.wants(Back.words(t) ?? t, other) { if tools.back == nil, !brain.taken, !led, !cut { brain.drop(); follow(j.job, from: j.next, t); return }; sent += "\n" + Taught.told(j.job, from: j.next); if Intent(t).clear { tools.request += "\nask me first" } }
+        if !working, !brain.taken, !led, !cut, failed.isEmpty, let r = Meant.reply(t, recent: gap < 30 || Date().timeIntervalSince(openedAt) < 20) { brain.drop(); Log.add("fast done", 0); tell(r, answer: true); return }
         if let quick { brain.drop(); now(quick, t); return }
         let single = !working && !joined && !led && !cut && !brain.taken && !(brain.busy && tools.stopped) && !needSignIn && Screen.trusted && tools.back == nil
         if single, let j = Memory.shared.recall(t, front: Memory.front) { brain.drop(); again(j, t); return }
@@ -1094,7 +1103,7 @@ w.sendEvent(e) } }
         #if TESTING
         if ProcessInfo.processInfo.environment["JARVIS_AUTO"] == nil { return }
         #endif
-        if ready, wanted, m.setup.mayListen, !m.locked { m.voice.listen() }
+        if ready, wanted, m.setup.mayListen, !m.locked { m.openedAt = Date(); m.voice.listen() }
     }
     func place() {
         let s = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main ?? NSScreen.screens[0]

@@ -64,6 +64,37 @@ enum Meant: String {
         return words(String(s[c...])).count < 3
     }
 
+    private static let hiWords: Set<String> = ["hi", "hello", "hey", "yo", "sup", "howdy", "hiya"]
+    private static let hiPhrases: Set<String> = ["hi there", "hello there", "hey there", "good morning", "morning", "good afternoon", "good evening", "what's up", "whats up", "how are you", "how are you doing", "how's it going", "hows it going", "you there", "are you there"]
+    /// Standalone greeting or check-in, optionally with eve's name: "hi", "hello eve", "good morning".
+    static func greeting(_ s: String) -> String? {
+        var w = words(s); guard !w.isEmpty, w.count <= 5 else { return nil }
+        if let f = w.first, ["eve", "jarvis"].contains(f), w.count > 1 { w.removeFirst() }
+        if let l = w.last, ["eve", "jarvis"].contains(l), w.count > 1 { w.removeLast() }
+        let j = w.joined(separator: " ")
+        if ["good morning", "morning"].contains(j) { return "Morning." }
+        if hiWords.contains(j) || hiPhrases.contains(j) { return ["you there", "are you there"].contains(j) ? "Here." : "Hi." }
+        return nil
+    }
+    /// Standalone thanks, optionally with eve's name: "thanks", "thank you eve".
+    static func thanks(_ s: String) -> Bool {
+        var w = words(s); guard !w.isEmpty, w.count <= 4 else { return false }
+        if let l = w.last, ["eve", "jarvis"].contains(l), w.count > 1 { w.removeLast() }
+        if let f = w.first, ["ok", "okay", "alright", "cool", "great", "awesome", "nice"].contains(f), w.count > 1 { w.removeFirst() }
+        return ["thanks", "thank you", "thx", "cheers", "appreciate it"].contains(w.joined(separator: " "))
+    }
+    /// Instant tiny note reply for greetings, and for thanks right after a job.
+    static func reply(_ s: String, recent: Bool = false) -> String? {
+        if let g = greeting(s) { return g }
+        if recent || named(s), thanks(s) { return "Anytime." }
+        return nil
+    }
+    /// Clearly directed at another person rather than eve.
+    static func toOther(_ s: String) -> Bool {
+        let t = s.replacingOccurrences(of: "’", with: "'"), w = words(t)
+        return toSomebody(t, w) || hit(between, t) || hit(about, t) || hit(whoDid, t)
+    }
+
     /// "No, something calmer", right after eve did something.
     static func turns(_ s: String) -> Bool { words(s).count < 11 && hit(turning, s) && !hit(between, s) }
     /// `order`: eve knows these words as something it can do at once. `job`: what it is doing now.
@@ -72,8 +103,9 @@ enum Meant: String {
         if Model.stops(t) { return .yes }
         if speaker == .other { return named(t) && !busy ? .maybe : .no }
         if named(t) { return .yes }
+        if !busy, greeting(t) != nil { return .yes }
         if hit(about, t) { return busy ? .no : .maybe }
-        if Voice.murmur(t) || ["please", "thanks", "thank you", "yeah yeah", "okay okay", "exactly", "really", "wow", "nice"].contains(w.joined(separator: " ")), Set(["hi", "hello", "hey"]).isDisjoint(with: Set(w)) { return .no }
+        if Voice.murmur(t) || ["please", "thanks", "thank you", "yeah yeah", "okay okay", "exactly", "really", "wow", "nice"].contains(w.joined(separator: " ")) { return .no }
         if w.count < 9, hit(saidIt, t) { return .yes }
         let all = Set(w), topic = Set(words(job)).filter { $0.count > 3 && !orders.contains($0) && !pointing.contains($0) }
         let onScreen = !all.isDisjoint(with: things) || hit(square, t) || !all.isDisjoint(with: topic), room = !all.isDisjoint(with: household), points = !all.isDisjoint(with: pointing), short = w.count < 11
@@ -144,7 +176,7 @@ enum Meant: String {
     /// How the AI is told what the mark means. Said with each request.
     static func mark(_ code: Int) -> String { "[What the microphone hears while you work comes at the end of a result, marked Heard \(code).]\n" }
     /// Goes along with words that may not have been for eve while it was doing nothing.
-    static let doubt = "\n[Probably not said to you: it may be people talking to each other, a phone call, a video or a TV. Do or answer it only if it is clearly a request for this Mac, or a question somebody would ask an assistant. If it could just as well be one person talking to another, reply only: \(silence)]"
+    static let doubt = "\n[Probably not said to you: it may be background talk, a phone call, a video or a TV. Answer briefly if it is a greeting, a question, or a request for you or this Mac. Reply only \(silence) if it is clearly someone talking to another person, a TV, or a video.]"
     /// What the AI answers when it wasn't spoken to.
     static let silence = "not for me"
     static func silent(_ s: String) -> Bool { words(s).joined(separator: " ") == silence }

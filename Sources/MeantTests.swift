@@ -24,6 +24,12 @@ enum MeantTests {
         t("either version counts", Meant.judge("leave make a note", "Eve, make a note", busy: true) == .yes && Meant.judge("he never called me back", "she never called me back", busy: true) == .no)
         t("a follow-up", Meant.turns("No, something calmer") && !Meant.turns("so what did she say"))
         t("the AI's word for it", Meant.silent("Not for me.") && Meant.silent("not for me") && !Meant.silent("ok") && !Meant.silent("That's not for me to say"))
+        // Greetings and short replies when idle vs busy or another voice.
+        for s in ["hi", "Hi.", "hello eve", "hey eve", "good morning", "what time is it"] { t("greeting/time at rest: \(s)", Meant.judge(s, busy: false) == .yes) }
+        t("instant greeting reply", Meant.reply("hi") == "Hi." && Meant.reply("hello eve") == "Hi." && Meant.reply("good morning") == "Morning." && Meant.reply("hi, open Safari") == nil)
+        t("thanks only after a job or named", Meant.reply("thanks", recent: true) == "Anytime." && Meant.reply("thanks", recent: false) == nil && Meant.reply("thanks eve", recent: false) == "Anytime.")
+        t("greeting while busy without name is ignored", Meant.judge("hi", busy: true) == .no && Meant.judge("hello", busy: true) == .no)
+        for s in ["hi", "hello", "what time is it", "tell me something funny", "thanks"] { t("other voice still ignored: \(s)", Meant.judge(s, busy: false, speaker: .other) == .no) }
     }
     /// Plays a recording of a room, and prints what gets through and how loud somebody must be by then. JARVIS_OLDBAR: as it was until 31 December 2026.
     private static func room(_ f: String) {
@@ -118,6 +124,15 @@ enum MeantTests {
         begin("nothing"); m.fresh(); m.voice.heard("how far away is the moon", ""); wait(5) { m.note != nil }; let note = m.note; t("an answer: \(note ?? "-")", note?.contains("far away") == true)
         m.voice.heard("Excuse me, is this seat taken?", ""); wait(5) { !m.busy && count("over") > 1 }; wait(0.3) { false }; t("not for eve, so nothing is said: \(m.note ?? "-") \(m.hint ?? "-")", m.note == note && m.hint == nil && m.tools.request.isEmpty)
         let n = count("asked"); m.voice.heard("She said she'd be home by eight", ""); wait(0.5) { false }; t("a chat doesn't even reach the AI", count("asked") == n && !m.busy && m.note == note)
+        // Greetings and thanks right after a job get an instant note without the AI.
+        m.openedAt = Date(); m.voice.heard("hi", ""); t("hi answered instantly: \(m.note ?? "-")", m.note == "Hi." && count("asked") == n && !m.busy)
+        m.voice.heard("hello eve", ""); t("hello eve answered instantly: \(m.note ?? "-")", m.note == "Hi." && count("asked") == n && !m.busy)
+        m.voice.heard("what time is it", ""); t("what time is it answered instantly: \(m.note ?? "-")", m.note?.hasPrefix("It's ") == true && count("asked") == n && !m.busy)
+        m.spokeAt = Date(); m.voice.heard("thanks", ""); t("thanks right after a job answered instantly: \(m.note ?? "-")", m.note == "Anytime." && count("asked") == n && !m.busy)
+        // Short requests right after opening are for eve (not doubtful); chatter to others still isn't.
+        m.openedAt = Date(); t("short request right after open is .yes", m.who("help me out") == .yes && m.who("tell me something funny") == .yes)
+        t("talk to another person right after open stays .no", m.who("Mum, pass the salt") == .no && m.who("She said she'd be home by eight") == .no)
+        m.openedAt = .distantPast; m.spokeAt = .distantPast; t("stray thanks long after stays .no", m.who("thanks") == .no)
         m.fresh()
     }
 }
