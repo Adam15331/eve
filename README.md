@@ -24,7 +24,7 @@ eve itself is free. Claude and ChatGPT are not part of it, and what you ask coun
 ## More it can do
 
 - **Teach it a job.** Say "watch me", do the job, say "done" and give it a name. Later, say "do" and the name. Passwords are left out, and sending, paying or deleting still asks each time.
-- **Follows you, not the TV.** Fan noise is filtered out, and voices much quieter than yours are ignored. Louder ones are judged by their words: a chat, a phone call or a TV doesn't stop what eve is doing. If it can't tell, it keeps working and lets the AI decide. Now and then something still gets through.
+- **Follows you, not the TV.** Fan noise is filtered out, and voices much quieter than yours are ignored. After your first three commands, eve also learns the sound of your voice on your Mac and ignores other voices (with a one-time 15 MB download from Hugging Face, or a built-in fallback until then). Louder ones are judged by their words: a chat, a phone call or a TV doesn't stop what eve is doing. If it can't tell, it keeps working and lets the AI decide. Now and then something still gets through.
 - **Understands you better.** Each sentence is heard by up to three listeners on your Mac, and eve goes by what makes sense. One of them is a stronger listener that eve downloads once by itself, about 465 MB. It waits for Wi-Fi or a cable, needs 3 GB of free space, and until it's there Apple's own listeners do the job. With computer voices speaking clearly in everyday English, under 1 word in 100 came out wrong. Strong accents, noise and distance still cause more mistakes. To do without it, click your pet and untick **Better listening**: that also deletes it.
 - **Lets you correct it.** If eve mishears, say "No, I said Bali" and it does it again with the right word. If it can't tell two places apart, it asks. This is new and hasn't been tried much yet.
 - **Hears you over your own music.** While a song, video or game plays from your Mac's speakers, eve takes that sound out of what the microphone hears, the way video calls do. It needs about a second for that after you turn it on, and what's playing may get a little quieter while eve listens. This is new and hasn't been tried much yet.
@@ -142,11 +142,12 @@ That is the first move. Finishing a whole job takes longer, depending on how man
   - Jobs you taught it, with the button names and the words you typed. If one gets stuck, its steps go to your AI.
   - Jobs it has done before. Your words and the button names are scrambled. App names and web addresses are not.
   - Your last 20 video edits, with file names and any titles you added, so "undo that" works.
-- Say "forget everything you've learned" to clear both kinds of jobs. It doesn't clear the video edits or your settings.
+  - A small voice print of your voice (numbers only, never audio), so eve can ignore other people.
+- Say "forget everything you've learned" to clear both kinds of jobs. It doesn't clear the video edits, your voice print, or your settings.
 - While phone control is on, a picture of your screen goes to your phone over your own Wi-Fi.
 - To look for updates, eve asks GitHub once a minute whether this page has changed. It sends nothing about you.
 - Your voice is turned into words on your Mac. The sound is never sent anywhere.
-- The stronger listener is downloaded once from Hugging Face. Like any download, that shows them your internet address. Nothing about you or what you say is sent.
+- The stronger listener (about 465 MB) and voice-matching model (about 15 MB) are downloaded once from Hugging Face. Like any download, that shows them your internet address. Nothing about you or what you say is sent.
 - When you correct a misheard word, eve keeps that pair of words on your Mac, up to 60 of them. "Forget everything you've learned" clears them.
 - Finding pages from your browser history is off until you turn it on. The history is never sent anywhere.
 
@@ -162,4 +163,4 @@ No filter catches everything. It can still make mistakes, so keep an eye on it. 
 
 MIT: use it, change it and share it. eve is not made by, or connected to, Anthropic or OpenAI.
 
-The stronger listener is [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA, [made ready for Macs by FluidInference](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It isn't part of this code.
+The stronger listener is [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA, [made ready for Macs by FluidInference](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The voice-matching model is WeSpeaker ResNet34, [made ready for Macs by FluidInference](https://huggingface.co/FluidInference/speaker-diarization-coreml), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Neither is part of this code.
